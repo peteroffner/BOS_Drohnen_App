@@ -4,6 +4,9 @@ import type { ChecklistAntwort, ChecklistItem, ChecklistSektion, ChecklistVorlag
 import { abstandsKurztext, abstandsModus, abstandsRegel, dauerMinuten, formatStunden, sicherheitsabstaende } from '../../../lib/calc'
 import { fmtDatum, fmtDatumZeit, fmtZeit, pilotName } from '../../../lib/format'
 import { alleItems, VORLAGEN } from '../../../templates/checkliste_v9'
+import { UNTERSCHRIFT_ROLLE_LABEL, unterschriftFuer, unterschriftSlots, weitereUnterschriften, zeigeUnterschriftSlots } from '../../einsatz/logic/abschluss'
+import { RECHTSGRUNDLAGE_LABEL } from '../../einsatz/logic/einsatz'
+import { alteEinsatzendeEintraege, einsatzendeZeilen, FLUGDIENST_AKTIV_LABEL } from '../../einsatz/logic/einsatzende'
 import { dateiSicher } from './download'
 import { rollenName } from './flugbuchZeilen'
 import { fusszeile, LINIEN_LAYOUT, pdfHerunterladen, PDF_FARBE, PDF_STILE } from './pdf'
@@ -166,6 +169,34 @@ function unterschriftBild(dataUrl: string): Content | undefined {
   return undefined
 }
 
+function unterschriftFeld(titel: string, name: string, dataUrl?: string, zeit?: string): Column {
+  const bild = dataUrl ? unterschriftBild(dataUrl) : undefined
+  return {
+    unbreakable: true,
+    width: '*',
+    stack: [
+      { text: `Unterschrift ${titel}`, fontSize: 7, color: PDF_FARBE.grau },
+      bild ?? (dataUrl ? { text: '(Unterschrift digital erfasst)', italics: true, margin: [0, 30, 0, 0] } : { text: '', margin: [0, 60, 0, 0] }),
+      { canvas: [{ type: 'line', x1: 0, y1: 2, x2: 220, y2: 2, lineWidth: 0.5 }] },
+      { text: [name || '________________', dataUrl && zeit ? `, ${fmtDatumZeit(zeit)}` : dataUrl ? '' : '  (nicht unterschrieben)'].join(''), fontSize: 8 },
+    ],
+  }
+}
+
+/** Alle Unterschriften: Piloten + Gruppenkommandant, nicht mehr zugeordnete und die frühere Einzel-Unterschrift. */
+function unterschriftenFelder(e: Einsatz, piloten: Pilot[]): Column[] {
+  const felder: Column[] = []
+  if (zeigeUnterschriftSlots(e))
+    for (const slot of unterschriftSlots(e, piloten)) {
+      const u = unterschriftFuer(e, slot)
+      felder.push(unterschriftFeld(UNTERSCHRIFT_ROLLE_LABEL[slot.rolle], u?.name || slot.name, u?.dataUrl || undefined, u?.zeit))
+    }
+  for (const u of weitereUnterschriften(e, piloten)) felder.push(unterschriftFeld(UNTERSCHRIFT_ROLLE_LABEL[u.rolle], u.name, u.dataUrl, u.zeit))
+  if (e.unterschrift && (e.unterschrift.dataUrl || e.unterschrift.name))
+    felder.push(unterschriftFeld('Pilot (frühere Erfassung)', e.unterschrift.name, e.unterschrift.dataUrl || undefined, e.unterschrift.zeit))
+  return felder
+}
+
 export function einsatzPdfDoc({ einsatz: e, org, piloten, geraete, vorlage }: EinsatzPdfDaten, erstellt = new Date()): TDocumentDefinitions {
   const v = vorlage ?? VORLAGEN[e.vorlageId]
   const gMap = new Map(geraete.map((g) => [g.id, g]))
@@ -232,9 +263,10 @@ export function einsatzPdfDoc({ einsatz: e, org, piloten, geraete, vorlage }: Ei
   inhalt.push(h2('Rechtsgrundlage'))
   inhalt.push({
     stack: [
-      cb(e.rechtsgrundlage === 'bescheid', `Bescheid Austro Control${e.rechtsgrundlage === 'bescheid' && e.bescheidNr ? ` – Nr. ${e.bescheidNr}` : ''}`),
-      cb(e.rechtsgrundlage === 'open', `Kategorie OPEN${e.rechtsgrundlage === 'open' && e.openUnterkategorie ? ` – Unterkategorie ${e.openUnterkategorie}` : ' (A1 / A2 / A3)'}`),
-      cb(e.rechtsgrundlage === 'specific_bos', `SPECIFIC BOS${e.rechtsgrundlage === 'specific_bos' && e.bescheidNr ? ` – Bescheid-Nr. ${e.bescheidNr}` : ''}`),
+      cb(e.rechtsgrundlage === 'bescheid', `${RECHTSGRUNDLAGE_LABEL.bescheid}${e.rechtsgrundlage === 'bescheid' && e.bescheidNr ? ` – Nr. ${e.bescheidNr}` : ''}`),
+      cb(e.rechtsgrundlage === 'open', `Kategorie ${RECHTSGRUNDLAGE_LABEL.open}${e.rechtsgrundlage === 'open' && e.openUnterkategorie ? ` – Unterkategorie ${e.openUnterkategorie}` : ' (A1 / A2 / A3)'}`),
+      cb(e.rechtsgrundlage === 'specific_bos', `${RECHTSGRUNDLAGE_LABEL.specific_bos}${e.rechtsgrundlage === 'specific_bos' && e.bescheidNr ? ` – Bescheid-Nr. ${e.bescheidNr}` : ''}`),
+      cb(e.rechtsgrundlage === 'bos_flug', `${RECHTSGRUNDLAGE_LABEL.bos_flug}${e.rechtsgrundlage === 'bos_flug' && e.bescheidNr ? ` – Bescheid-Nr. ${e.bescheidNr}` : ''}`),
       cb(!!e.dronespaceGeprueft, `Luftraum in Dronespace geprüft${e.dronespaceGeprueft ? ` am ${fmtDatumZeit(e.dronespaceGeprueft)}` : ''}`),
     ],
   })
@@ -259,7 +291,8 @@ export function einsatzPdfDoc({ einsatz: e, org, piloten, geraete, vorlage }: Ei
       ['Gesamt-Einsatzleiter', rolle(e.rollen?.gesamtEinsatzleiter)],
       ['Drohnen-Teamleiter', rolle(e.rollen?.teamleiter)],
       ['Drohnen-Abschnittsleiter', rolle(e.rollen?.abschnittsleiter)],
-      ['Pilot', rolle(e.rollen?.pilot)],
+      ['Pilot (verantwortlich)', rolle(e.rollen?.pilot)],
+      ['Weitere Piloten', (e.rollen?.weiterePiloten ?? []).map(rolle).filter(Boolean).join(', ')],
       ['Luftraumbeobachter / Helfer', (e.rollen?.luftraumbeobachter ?? []).map(rolle).filter(Boolean).join(', ')],
     ]),
   )
@@ -336,10 +369,9 @@ export function einsatzPdfDoc({ einsatz: e, org, piloten, geraete, vorlage }: Ei
   const ende = e.einsatzende ?? {}
   inhalt.push({
     stack: [
-      cb(!!ende.einsatzleiter, `Abmeldung beim Einsatzleiter${ende.einsatzleiter ? ` – ${fmtDatumZeit(ende.einsatzleiter)}` : ''}`),
-      cb(!!ende.leitstelle, `Abmeldung bei der Leitstelle${ende.leitstelle ? ` – ${fmtDatumZeit(ende.leitstelle)}` : ''}`),
-      cb(!!ende.tower, `Abmeldung beim Tower${ende.tower ? ` – ${fmtDatumZeit(ende.tower)}` : ''}`),
-      cb(!!ende.andereLfz, `Abmeldung bei anderen LFZ-Betreibern${ende.andereLfz ? ` – ${fmtDatumZeit(ende.andereLfz)}` : ''}`),
+      ...einsatzendeZeilen(ende).map((z) => cb(!!z.zeit, `${z.label}${z.zeit ? ` – ${fmtDatumZeit(z.zeit)}` : ''}`, z.eingerueckt ? 16 : 0)),
+      cb(!!ende.flugdienstAktiv, FLUGDIENST_AKTIV_LABEL),
+      ...alteEinsatzendeEintraege(ende).map((a) => cb(true, `${a.label} – ${fmtDatumZeit(a.zeit)} (frühere Erfassung)`)),
     ],
   })
 
@@ -362,18 +394,25 @@ export function einsatzPdfDoc({ einsatz: e, org, piloten, geraete, vorlage }: Ei
     ]),
   )
 
-  // Unterschrift
-  inhalt.push(h2('Unterschrift Pilot'))
-  if (e.unterschrift) {
-    const bild = unterschriftBild(e.unterschrift.dataUrl)
-    inhalt.push({
-      unbreakable: true,
-      stack: [
-        ...(bild ? [bild] : [{ text: '(Unterschrift digital erfasst)', italics: true }]),
-        { canvas: [{ type: 'line', x1: 0, y1: 2, x2: 220, y2: 2, lineWidth: 0.5 }] },
-        { text: `${e.unterschrift.name}, ${fmtDatumZeit(e.unterschrift.zeit)}`, fontSize: 8 },
-      ],
-    })
+  // Abschlussbestätigung
+  if (e.abschlussBestaetigung) {
+    inhalt.push(h2('Bestätigung beim Abschluss'))
+    const jn = (an: boolean) => optionenZeile([{ label: 'ja', an }, { label: 'nein', an: !an }])
+    inhalt.push(
+      kvTabelle([
+        ['Drohne wieder einsatzbereit', jn(e.abschlussBestaetigung.geraetEinsatzbereit)],
+        ['Drohne wieder in der Stationierungsfeuerwehr', jn(e.abschlussBestaetigung.geraetInStationierung)],
+      ]),
+    )
+  }
+
+  // Unterschriften
+  inhalt.push(h2('Unterschriften'))
+  const felder = unterschriftenFelder(e, piloten)
+  if (felder.length) {
+    const zeilen: Content[] = []
+    for (let i = 0; i < felder.length; i += 2) zeilen.push({ unbreakable: true, stack: [{ columns: [felder[i], felder[i + 1] ?? { text: '' }], columnGap: 20, margin: [0, 0, 0, 8] }] })
+    inhalt.push(...zeilen)
   } else inhalt.push({ text: 'nicht unterschrieben', color: PDF_FARBE.grau })
 
   // Nachträge

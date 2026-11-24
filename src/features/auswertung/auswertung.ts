@@ -132,6 +132,9 @@ export interface PilotZeile {
   minuten: number
   minutenEinsatz: number
   minutenTraining: number
+  fluegeEinsatz: number
+  /** Training + Checkflug */
+  fluegeTraining: number
   /** gesamt inkl. vorerfasster Werte, unabhängig vom Zeitraum */
   gesamtMinuten: number
   gesamtFluege: number
@@ -152,6 +155,8 @@ export function pilotTabelle(piloten: Pilot[], alle: Einsatz[], imZeitraum: Eins
         minuten: z.einsatz.minuten + z.training.minuten,
         minutenEinsatz: z.einsatz.minuten,
         minutenTraining: z.training.minuten,
+        fluegeEinsatz: z.einsatz.fluege,
+        fluegeTraining: z.training.fluege,
         gesamtMinuten: g.gesamt.minuten,
         gesamtFluege: g.gesamt.fluege,
         ampel: st.ampel,

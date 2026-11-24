@@ -1,13 +1,14 @@
 import { LocateFixed, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { db } from '../../../db/db'
 import { Link } from 'react-router-dom'
-import type { Einsatz, Geraet, Mangel, OpenUnterkategorie, Organisation, Pilot, Rechtsgrundlage } from '../../../db/types'
-import { AmpelBadge, Badge, Button, Card, Checkbox, Segmented, TextInput } from '../../../components/ui'
+import type { Einsatz, Flugart, Geraet, Mangel, OpenUnterkategorie, Organisation, Pilot, Rechtsgrundlage, Rolle } from '../../../db/types'
+import { AmpelBadge, Badge, Button, Card, Checkbox, cx, Segmented, TextInput } from '../../../components/ui'
 import { fromLocalInput, toLocalInput } from '../../../lib/format'
 import { pilotStatus } from '../../../lib/stats'
-import { ART_OPTIONEN, FLUGARTEN, GERAET_STATUS_LABEL, OPEN_UNTERKATEGORIEN, parseZahl, RECHTSGRUNDLAGE_LABEL } from '../logic/einsatz'
+import { ART_OPTIONEN, FLUGART_ERKLAERUNG, FLUGART_LABEL, FLUGARTEN, GERAET_STATUS_LABEL, OPEN_UNTERKATEGORIEN, parseZahl, RECHTSGRUNDLAGE_LABEL } from '../logic/einsatz'
 import { RolleAuswahl } from './RolleAuswahl'
 import { Sicherheitsabstaende } from './Sicherheitsabstaende'
 
@@ -39,9 +40,18 @@ export function EinsatzDatenForm({ start, org, piloten, geraete, maengel, einsae
 
   const offeneMaengel = (gid: string) => maengel.filter((m) => m.geraetId === gid && !m.behobenAm).length
 
-  const pilotRolle = e.rollen.pilot
-  const pilot = pilotRolle?.pilotId ? piloten.find((p) => p.id === pilotRolle.pilotId) : undefined
-  const status = pilot ? pilotStatus(pilot, einsaetze, org.freigabeRegeln) : undefined
+  const ampel = (r?: Rolle) => {
+    const p = r?.pilotId ? piloten.find((x) => x.id === r.pilotId) : undefined
+    return p ? pilotStatus(p, einsaetze, org.freigabeRegeln) : undefined
+  }
+  const pilotLabel = (text: string, r?: Rolle) => {
+    const st = ampel(r)
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        {text} {st && <AmpelBadge ampel={st.ampel} title={st.gruende.join(', ')} />}
+      </span>
+    )
+  }
 
   const toggleGeraet = (g: Geraet, an: boolean) => {
     const ids = an ? [...e.geraetIds, g.id] : e.geraetIds.filter((x) => x !== g.id)
@@ -74,15 +84,18 @@ export function EinsatzDatenForm({ start, org, piloten, geraete, maengel, einsae
     setFehler(undefined)
     setSpeichert(true)
     try {
-      const lb = (e.rollen.luftraumbeobachter ?? []).filter((r) => r.name.trim())
-      await onSpeichern({ ...e, geplanteFlughoeheM: parseZahl(hoeheText), rollen: { ...e.rollen, luftraumbeobachter: lb } })
+      const besetzt = (l?: Rolle[]) => (l ?? []).filter((r) => r.name.trim())
+      await onSpeichern({
+        ...e,
+        geplanteFlughoeheM: parseZahl(hoeheText),
+        rollen: { ...e.rollen, weiterePiloten: besetzt(e.rollen.weiterePiloten), luftraumbeobachter: besetzt(e.rollen.luftraumbeobachter) },
+      })
     } finally {
       setSpeichert(false)
     }
   }
 
   const hoehe = parseZahl(hoeheText)
-  const lb = e.rollen.luftraumbeobachter ?? []
 
   return (
     <fieldset disabled={gesperrt} className="flex min-w-0 flex-col gap-4">
@@ -191,7 +204,7 @@ export function EinsatzDatenForm({ start, org, piloten, geraete, maengel, einsae
           {(e.rechtsgrundlage === 'bescheid' || e.rechtsgrundlage === 'specific_bos') && (
             <TextInput label="Bescheid-Nr." value={e.bescheidNr ?? ''} onChange={(ev) => set({ bescheidNr: ev.target.value })} />
           )}
-          <Segmented label="Flugart" value={e.flugart} options={FLUGARTEN.map((value) => ({ value, label: value }))} onChange={(flugart) => set({ flugart })} disabled={gesperrt} />
+          <FlugartAuswahl value={e.flugart} onChange={(flugart) => set({ flugart })} disabled={gesperrt} />
           <TextInput
             label="Geplante Flughöhe (m)"
             inputMode="decimal"
@@ -210,66 +223,33 @@ export function EinsatzDatenForm({ start, org, piloten, geraete, maengel, einsae
           <RolleAuswahl label="Drohnen-Teamleiter" rolle={e.rollen.teamleiter} piloten={piloten} onChange={(r) => setRolle('teamleiter', r)} disabled={gesperrt} />
           <RolleAuswahl label="Drohnen-Abschnittsleiter" rolle={e.rollen.abschnittsleiter} piloten={piloten} onChange={(r) => setRolle('abschnittsleiter', r)} disabled={gesperrt} />
           <RolleAuswahl
-            label={
-              <span className="flex items-center gap-2">
-                Pilot {status && <AmpelBadge ampel={status.ampel} title={status.gruende.join(', ')} />}
-              </span>
-            }
+            label={pilotLabel('Pilot (verantwortlich)', e.rollen.pilot)}
             rolle={e.rollen.pilot}
             piloten={piloten}
             onChange={(r) => setRolle('pilot', r)}
             disabled={gesperrt}
-            extra={
-              status && status.ampel !== 'gruen' ? (
-                <div
-                  role="alert"
-                  className={
-                    status.ampel === 'rot'
-                      ? 'mt-2 flex items-start gap-2 rounded-md border-2 border-fehler bg-fehler-bg p-3 text-fehler'
-                      : 'mt-2 flex items-start gap-2 rounded-md border border-warn bg-warn-bg p-3 text-warn'
-                  }
-                >
-                  <TriangleAlert size={22} className="mt-0.5 shrink-0" />
-                  <div>
-                    <p className="font-bold">{status.ampel === 'rot' ? 'Pilot ist nicht als Einsatzpilot freigegeben!' : 'Einsatzpilot eingeschränkt'}</p>
-                    <ul className="list-disc pl-5 text-sm">
-                      {status.gruende.map((g) => (
-                        <li key={g}>{g}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              ) : undefined
-            }
+            extra={<PilotWarnung status={ampel(e.rollen.pilot)} />}
           />
-          <div className="flex flex-col gap-3">
-            {lb.map((r, i) => (
-              <div key={i} className="flex items-end gap-2">
-                <div className="min-w-0 flex-1">
-                  <RolleAuswahl
-                    label={`Luftraumbeobachter / Helfer ${lb.length > 1 ? i + 1 : ''}`}
-                    rolle={r.name || r.pilotId ? r : undefined}
-                    piloten={piloten}
-                    disabled={gesperrt}
-                    onChange={(nr) => setRolle('luftraumbeobachter', lb.map((x, j) => (j === i ? (nr ?? { name: '' }) : x)))}
-                  />
-                </div>
-                <Button
-                  variant="secondary"
-                  aria-label="Luftraumbeobachter entfernen"
-                  onClick={() => setRolle('luftraumbeobachter', lb.filter((_, j) => j !== i))}
-                  disabled={gesperrt}
-                >
-                  <Trash2 size={18} />
-                </Button>
-              </div>
-            ))}
-            <div>
-              <Button variant="secondary" icon={<Plus size={18} />} onClick={() => setRolle('luftraumbeobachter', [...lb, { name: '' }])} disabled={gesperrt}>
-                Luftraumbeobachter / Helfer
-              </Button>
-            </div>
-          </div>
+          <RollenListe
+            liste={e.rollen.weiterePiloten ?? []}
+            onChange={(l) => setRolle('weiterePiloten', l)}
+            piloten={piloten}
+            disabled={gesperrt}
+            label={(i, r) => pilotLabel(`Weiterer Pilot ${i + 2}`, r)}
+            extra={(r) => <PilotWarnung status={ampel(r)} />}
+            entfernenLabel="Pilot entfernen"
+            hinzufuegenLabel="weiteren Piloten hinzufügen"
+          />
+          <RollenListe
+            liste={e.rollen.luftraumbeobachter ?? []}
+            onChange={(l) => setRolle('luftraumbeobachter', l)}
+            piloten={piloten}
+            disabled={gesperrt}
+            label={(i, _r, n) => `Luftraumbeobachter / Hilfskraft${n > 1 ? ` ${i + 1}` : ''}`}
+            entfernenLabel="Luftraumbeobachter / Hilfskraft entfernen"
+            hinzufuegenLabel="Luftraumbeobachter / Hilfskraft"
+            hinweis="Hilfskräfte erscheinen in der Vorbereitung unter Punkt 13."
+          />
         </div>
       </Card>
 
@@ -287,5 +267,129 @@ export function EinsatzDatenForm({ start, org, piloten, geraete, maengel, einsae
         </div>
       )}
     </fieldset>
+  )
+}
+
+type PilotAmpel = ReturnType<typeof pilotStatus>
+
+/** Warnung, wenn ein Pilot nicht (voll) als Einsatzpilot freigegeben ist */
+function PilotWarnung({ status }: { status?: PilotAmpel }) {
+  if (!status || status.ampel === 'gruen') return null
+  return (
+    <div
+      role="alert"
+      className={
+        status.ampel === 'rot'
+          ? 'mt-2 flex items-start gap-2 rounded-md border-2 border-fehler bg-fehler-bg p-3 text-fehler'
+          : 'mt-2 flex items-start gap-2 rounded-md border border-warn bg-warn-bg p-3 text-warn'
+      }
+    >
+      <TriangleAlert size={22} className="mt-0.5 shrink-0" />
+      <div>
+        <p className="font-bold">{status.ampel === 'rot' ? 'Pilot ist nicht als Einsatzpilot freigegeben!' : 'Einsatzpilot eingeschränkt'}</p>
+        <ul className="list-disc pl-5 text-sm">
+          {status.gruende.map((g) => (
+            <li key={g}>{g}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+}
+
+/** Liste gleichartiger Rollen (weitere Piloten, Luftraumbeobachter) mit Hinzufügen/Entfernen */
+function RollenListe({
+  liste,
+  onChange,
+  piloten,
+  disabled,
+  label,
+  extra,
+  entfernenLabel,
+  hinzufuegenLabel,
+  hinweis,
+}: {
+  liste: Rolle[]
+  onChange: (l: Rolle[]) => void
+  piloten: Pilot[]
+  disabled?: boolean
+  label: (i: number, r: Rolle, anzahl: number) => ReactNode
+  extra?: (r: Rolle) => ReactNode
+  entfernenLabel: string
+  hinzufuegenLabel: string
+  hinweis?: string
+}) {
+  // stabile Keys, damit die Freitext-Einstellung beim Entfernen nicht „verrutscht“
+  const [keys, setKeys] = useState<number[]>(() => liste.map((_, i) => i))
+  return (
+    <div className="flex flex-col gap-3">
+      {liste.map((r, i) => (
+        <div key={keys[i] ?? `n${i}`} className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <RolleAuswahl
+              label={label(i, r, liste.length)}
+              rolle={r.name || r.pilotId ? r : undefined}
+              piloten={piloten}
+              disabled={disabled}
+              onChange={(nr) => onChange(liste.map((x, j) => (j === i ? (nr ?? { name: '' }) : x)))}
+              extra={extra?.(r)}
+            />
+          </div>
+          <Button
+            variant="secondary"
+            className="mt-7"
+            aria-label={entfernenLabel}
+            onClick={() => {
+              setKeys(keys.filter((_, j) => j !== i))
+              onChange(liste.filter((_, j) => j !== i))
+            }}
+            disabled={disabled}
+          >
+            <Trash2 size={18} />
+          </Button>
+        </div>
+      ))}
+      <div>
+        <Button variant="secondary" icon={<Plus size={18} />} onClick={() => {
+            setKeys([...keys, Math.max(-1, ...keys) + 1])
+            onChange([...liste, { name: '' }])
+          }} disabled={disabled}>
+          {hinzufuegenLabel}
+        </Button>
+        {hinweis && <p className="mt-1 text-xs text-gray-600">{hinweis}</p>}
+      </div>
+    </div>
+  )
+}
+
+/** Flugart mit Erklärung (zweizeilig, mobil gut lesbar) */
+function FlugartAuswahl({ value, onChange, disabled }: { value: Flugart; onChange: (f: Flugart) => void; disabled?: boolean }) {
+  return (
+    <div>
+      <span className="label">Flugart</span>
+      <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Flugart">
+        {FLUGARTEN.map((f) => {
+          const an = value === f
+          return (
+            <button
+              key={f}
+              type="button"
+              role="radio"
+              aria-checked={an}
+              aria-label={FLUGART_LABEL[f]}
+              disabled={disabled}
+              onClick={() => onChange(f)}
+              className={cx(
+                'flex min-h-11 flex-col items-start justify-center rounded-md border px-4 py-2 text-left transition-colors disabled:cursor-not-allowed',
+                an ? 'border-rot-700 bg-rot-700 text-white' : 'border-linie bg-white text-anthrazit hover:bg-flaeche',
+              )}
+            >
+              <span className="text-base font-bold">{f}</span>
+              <span className={cx('text-sm leading-snug', an ? 'text-white' : 'text-gray-600')}>{FLUGART_ERKLAERUNG[f]}</span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
   )
 }

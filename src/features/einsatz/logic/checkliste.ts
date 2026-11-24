@@ -182,3 +182,57 @@ export function parseZahlAntwort(v: string): number | undefined {
   const n = Number(t)
   return Number.isFinite(n) ? n : undefined
 }
+
+// ---------------------------------------------------------------- Farbe je Punkt (grün/rot)
+
+export type PunktZustand = 'offen' | 'ok' | 'problem'
+
+/**
+ * Zustand eines Checklisten-Punkts für die Einfärbung:
+ * - problem: Antwort bedeutet ein Problem – gewählte Option mit `erzeugtMangel`
+ *   oder Pflicht-„janein“ mit „nein“ (z. B. Risikobeurteilung nicht durchgeführt).
+ *   „ja“ bei Kontrollzone/Militärzone/Flugplatz ist nur Info, kein Problem.
+ * - ok: Punkt erledigt (Häkchen gesetzt / Feld ausgefüllt / Auswahl getroffen,
+ *   inkl. Pflicht-Folgefelder und Pflicht-Unterpunkte)
+ * - offen: sonst
+ * Gruppen (Check mit Pflicht-Unterpunkten): ok, wenn alle Pflicht-Unterpunkte erledigt;
+ * problem, wenn ein Unterpunkt ein Problem ist.
+ */
+export function punktZustand(item: ChecklistItem, antworten: Antworten): PunktZustand {
+  if (istGruppe(item)) {
+    if ((item.unterpunkte ?? []).some((u) => punktZustand(u, antworten) === 'problem')) return 'problem'
+    return itemErledigt(item, antworten) ? 'ok' : 'offen'
+  }
+  const wert = antworten[item.id]
+  if (!wertBeantwortet(item, wert)) return 'offen'
+  if (gewaehlteOptionen(item, wert).some((o) => o.erzeugtMangel)) return 'problem'
+  if (item.typ === 'janein' && item.pflicht && wert === 'nein') return 'problem'
+  return itemErledigt(item, antworten) ? 'ok' : 'offen'
+}
+
+// ---------------------------------------------------------------- Sonderpunkte der Vorlage v9
+
+/** 2.4 Wetter → Link zu Windy */
+export const WETTER_ITEM_ID = 'v4_wetter'
+/** 2.7 Kommunikation → Funkgeräte (Felder 2/3 erst auf Wunsch) */
+export const FUNK_ITEM_ID = 'v7_kommunikation'
+export const FUNK_FELDER = ['v7_tetra1', 'v7_tetra2', 'v7_tetra3']
+/** 2.13 Hilfskräfte → Namen aus den Einsatzdaten */
+export const HILFSKRAEFTE_ITEM_ID = 'v13_hilfskraefte'
+
+/** Windy-Link für die Position (mit Zoom 11), ohne Position die Startseite. */
+export function windyUrl(pos?: { lat: number; lng: number }): string {
+  if (!pos || !Number.isFinite(pos.lat) || !Number.isFinite(pos.lng)) return 'https://www.windy.com/'
+  return `https://www.windy.com/?${pos.lat.toFixed(4)},${pos.lng.toFixed(4)},11`
+}
+
+/** In der Organisation früher verwendete Funkgeräte-Namen (für Vorschläge), häufigste zuerst. */
+export function funkgeraeteVorschlaege(einsaetze: Pick<Einsatz, 'antworten'>[]): string[] {
+  const n = new Map<string, number>()
+  for (const e of einsaetze)
+    for (const id of FUNK_FELDER) {
+      const v = e.antworten?.[id]
+      if (typeof v === 'string' && v.trim()) n.set(v.trim(), (n.get(v.trim()) ?? 0) + 1)
+    }
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'de')).map(([k]) => k)
+}

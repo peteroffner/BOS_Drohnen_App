@@ -62,7 +62,10 @@ export function GeraeteListePage() {
                       <div className="text-lg font-bold text-dunkel">{g.name}</div>
                       <div className="text-sm text-gray-600">{[g.hersteller, g.modell].filter(Boolean).join(' ')}</div>
                     </div>
-                    <Badge color={STATUS_FARBE[g.status]}>{STATUS_LABEL[g.status]}</Badge>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <Badge color={STATUS_FARBE[g.status]}>{STATUS_LABEL[g.status]}</Badge>
+                      {g.standard && <Badge color="gruen">Standard</Badge>}
+                    </div>
                   </div>
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
                     <dt className="text-gray-500">Payload</dt>

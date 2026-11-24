@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { db } from '../../db/db'
 import type { Einsatz, Geraet, GeraetStatus, Pilot } from '../../db/types'
-import { Badge, Button, Card, EmptyState, Modal, NurAnsichtHinweis, PageHeader, Segmented, Stat, TextInput, cx } from '../../components/ui'
+import { Badge, Button, Card, Checkbox, EmptyState, Modal, NurAnsichtHinweis, PageHeader, Segmented, Stat, TextInput, cx } from '../../components/ui'
 import { formatStunden } from '../../lib/calc'
 import { fmtDatum, fmtZeit, fromDateInput, pilotName, toDateInput } from '../../lib/format'
 import { alleFluege, geraetStatistik } from '../../lib/stats'
@@ -73,6 +73,7 @@ export function GeraetDetailPage() {
         title={
           <span className="flex flex-wrap items-center gap-2">
             {geraet.name} <Badge color={STATUS_FARBE[geraet.status]}>{STATUS_LABEL[geraet.status]}</Badge>
+            {geraet.standard && <Badge color="gruen">Standard</Badge>}
             {verliehen && <Badge color="gelb">verliehen an {verliehen.empfaenger}</Badge>}
           </span>
         }
@@ -127,6 +128,17 @@ export function Hinweis({ farbe, children }: { farbe: 'rot' | 'gelb'; children: 
   )
 }
 
+/** Standardgerät setzen/entfernen – höchstens eines pro Organisation */
+async function setzeStandard(geraet: Geraet, an: boolean) {
+  await db.transaction('rw', db.geraete, async () => {
+    if (an) {
+      const andere = (await db.geraete.where('orgId').equals(geraet.orgId).toArray()).filter((g) => g.standard && g.id !== geraet.id)
+      for (const g of andere) await db.geraete.update(g.id, { standard: false })
+    }
+    await db.geraete.update(geraet.id, { standard: an })
+  })
+}
+
 function Stammdaten({ geraet, nurAnsicht }: { geraet: Geraet; nurAnsicht: boolean }) {
   const [g, setG] = useState(geraet)
   const [gespeichert, setGespeichert] = useState<Geraet | null>(null)
@@ -161,6 +173,15 @@ function Stammdaten({ geraet, nurAnsicht }: { geraet: Geraet; nurAnsicht: boolea
       <fieldset disabled={nurAnsicht} className="min-w-0">
         <div className="mb-4">
           <Segmented label="Status" value={geraet.status} onChange={(s) => db.geraete.update(geraet.id, { status: s })} options={STATUS_OPTIONEN} disabled={nurAnsicht} />
+        </div>
+        <div className="mb-4 rounded-md border border-linie bg-flaeche px-3">
+          <Checkbox
+            checked={!!geraet.standard}
+            disabled={nurAnsicht}
+            onChange={(v) => void setzeStandard(geraet, v)}
+            label="Standardgerät (bei neuen Einsätzen vorausgewählt)"
+            hint="Höchstens ein Gerät pro Organisation – beim Setzen wird ein bisheriges Standardgerät zurückgesetzt."
+          />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <TextInput className="sm:col-span-2" label="Name *" value={g.name} onChange={set('name')} />

@@ -48,7 +48,16 @@ export function rechtsgrundlageText(e: Pick<Einsatz, 'rechtsgrundlage' | 'openUn
   return t
 }
 
-/** Leerer Einsatz mit Standardwerten. */
+/** Erklärung je Flugart (für die Auswahl-Buttons) */
+export const FLUGART_ERKLAERUNG: Record<Flugart, string> = {
+  VLOS: 'in direkter Sichtweite',
+  EVLOS: 'erweiterte Sicht mit Luftraumbeobachter',
+  BVLOS: 'außerhalb der Sichtweite',
+}
+/** z. B. „VLOS (in direkter Sichtweite)“ */
+export const FLUGART_LABEL = Object.fromEntries(FLUGARTEN.map((f) => [f, `${f} (${FLUGART_ERKLAERUNG[f]})`])) as Record<Flugart, string>
+
+/** Leerer Einsatz mit Standardwerten (OPEN A2, VLOS). */
 export function neuerEinsatz(id: string, orgId: string, jetzt: string): Einsatz {
   return {
     id,
@@ -57,6 +66,8 @@ export function neuerEinsatz(id: string, orgId: string, jetzt: string): Einsatz 
     art: 'einsatz',
     datum: jetzt,
     geraetIds: [],
+    rechtsgrundlage: 'open',
+    openUnterkategorie: 'A2',
     flugart: 'VLOS',
     rollen: {},
     vorlageId: STANDARD_VORLAGE_ID,
@@ -76,10 +87,34 @@ export const naechsteFlugNr = (e: Pick<Einsatz, 'fluege'>) => e.fluege.reduce((m
 
 export const rolleName = (r?: Rolle) => r?.name?.trim() ?? ''
 
+/** Alle Piloten des Einsatzes: verantwortlicher Pilot + weitere Piloten (nur besetzte). */
+export function einsatzPiloten(e: Pick<Einsatz, 'rollen'>): Rolle[] {
+  return [e.rollen.pilot, ...(e.rollen.weiterePiloten ?? [])].filter((r): r is Rolle => !!r && (!!r.pilotId || !!rolleName(r)))
+}
+
+/** Vorauswahl Pilot beim Flug-Start: zuletzt geflogener Pilot, sonst erster Einsatzpilot mit Verwaltungs-Eintrag. */
+export function vorschlagPilotId(e: Pick<Einsatz, 'rollen' | 'fluege'>): string {
+  const letzter = [...e.fluege].sort((a, b) => b.nr - a.nr)[0]
+  if (letzter?.pilotId) return letzter.pilotId
+  return einsatzPiloten(e).find((r) => r.pilotId)?.pilotId ?? ''
+}
+
+/**
+ * Geräte-Vorauswahl für einen neuen Einsatz: Standardgerät (falls verfügbar),
+ * sonst – wenn es genau ein verfügbares Gerät gibt – dieses.
+ * Verfügbar = nicht außer Dienst und nicht verliehen.
+ */
+export function vorauswahlGeraete(geraete: Pick<Geraet, 'id' | 'status' | 'standard'>[], verliehen: Set<string> | Map<string, unknown>): string[] {
+  const verfuegbar = geraete.filter((g) => g.status !== 'ausser_dienst' && !verliehen.has(g.id))
+  const std = verfuegbar.find((g) => g.standard)
+  if (std) return [std.id]
+  return verfuegbar.length === 1 ? [verfuegbar[0].id] : []
+}
+
 /** Alle Namen in Rollen (für Suche). */
 export function rollenNamen(e: Pick<Einsatz, 'rollen'>): string[] {
   const r = e.rollen
-  return [r.gesamtEinsatzleiter, r.teamleiter, r.abschnittsleiter, r.pilot, ...(r.luftraumbeobachter ?? [])].map(rolleName).filter(Boolean)
+  return [r.gesamtEinsatzleiter, r.teamleiter, r.abschnittsleiter, r.pilot, ...(r.weiterePiloten ?? []), ...(r.luftraumbeobachter ?? [])].map(rolleName).filter(Boolean)
 }
 
 /** Einsatzleiter-Spalte im Flugbuch: „Gesamt-EL / Drohne-Teamleiter“ */

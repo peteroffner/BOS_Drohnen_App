@@ -4,7 +4,9 @@ import type { ChecklistItem, ChecklistVorlage, Einsatz, Geraet, Organisation, Pi
 import { abstandsKurztext, abstandsModus, abstandsRegel, dauerMinuten, sicherheitsabstaende } from '../../../lib/calc'
 import { fmtDatum, fmtDatumZeit, fmtZeit, pilotName } from '../../../lib/format'
 import { antwortText, findeItem, gewaehlteOptionen, itemErledigt } from '../logic/checkliste'
-import { akkuNummer, ART_LABEL, EINSATZENDE_ZEILEN, EREIGNIS_TYP_LABEL, rechtsgrundlageText, rolleName, sortierteEreignisse, STATUS_LABEL } from '../logic/einsatz'
+import { rollenAnzeigeName, UNTERSCHRIFT_ROLLE_LABEL, unterschriftFuer, unterschriftSlots, weitereUnterschriften, zeigeUnterschriftSlots } from '../logic/abschluss'
+import { akkuNummer, ART_LABEL, EREIGNIS_TYP_LABEL, rechtsgrundlageText, rolleName, sortierteEreignisse, STATUS_LABEL } from '../logic/einsatz'
+import { alteEinsatzendeEintraege, einsatzendeZeilen, FLUGDIENST_AKTIV_LABEL } from '../logic/einsatzende'
 
 /**
  * Druckfreundliche Gesamtansicht im Aufbau der Checkliste Drohnenflug v9.
@@ -82,7 +84,14 @@ export function EinsatzProtokoll({
             ['Gesamt-Einsatzleiter', rolleName(e.rollen.gesamtEinsatzleiter)],
             ['Drohnen-Teamleiter', rolleName(e.rollen.teamleiter)],
             ['Drohnen-Abschnittsleiter', rolleName(e.rollen.abschnittsleiter)],
-            ['Pilot', rolleName(e.rollen.pilot)],
+            ['Pilot (verantwortlich)', rollenAnzeigeName(e.rollen.pilot, piloten)],
+            [
+              'Weitere Piloten',
+              (e.rollen.weiterePiloten ?? [])
+                .map((r) => rollenAnzeigeName(r, piloten))
+                .filter(Boolean)
+                .join(', '),
+            ],
             ['Luftraumbeobachter / Helfer', (e.rollen.luftraumbeobachter ?? []).map(rolleName).filter(Boolean).join(', ')],
           ]}
         />
@@ -166,7 +175,13 @@ export function EinsatzProtokoll({
       </Abschnitt>
 
       <Abschnitt titel="Einsatzende">
-        <Tabelle zeilen={EINSATZENDE_ZEILEN.map((z) => [z.label, fmtDatumZeit(e.einsatzende[z.key] as string | undefined)])} />
+        <Tabelle
+          zeilen={[
+            ...einsatzendeZeilen(e.einsatzende).map((z): [string, string] => [(z.eingerueckt ? '↳ ' : '') + z.label, fmtDatumZeit(z.zeit)]),
+            [FLUGDIENST_AKTIV_LABEL, e.einsatzende?.flugdienstAktiv ? 'ja' : 'nein'],
+            ...alteEinsatzendeEintraege(e.einsatzende).map((a): [string, string] => [`${a.label} (frühere Erfassung)`, fmtDatumZeit(a.zeit)]),
+          ]}
+        />
       </Abschnitt>
 
       <Abschnitt titel="Abschluss">
@@ -181,21 +196,26 @@ export function EinsatzProtokoll({
                   ['Meldung an', e.unfallMeldungAn ?? ''],
                 ] as [string, string][])
               : []),
+            ...(e.abschlussBestaetigung
+              ? ([
+                  ['Drohne wieder einsatzbereit', e.abschlussBestaetigung.geraetEinsatzbereit ? 'ja' : 'nein'],
+                  ['Drohne wieder in der Stationierungsfeuerwehr', e.abschlussBestaetigung.geraetInStationierung ? 'ja' : 'nein'],
+                ] as [string, string][])
+              : []),
             ['Abgeschlossen am', fmtDatumZeit(e.abgeschlossenAm)],
           ]}
         />
-        <div className="mt-3 flex items-end gap-4" style={{ breakInside: 'avoid' }}>
-          <div>
-            <div className="text-xs">Unterschrift Pilot</div>
-            {e.unterschrift?.dataUrl ? (
-              <img src={e.unterschrift.dataUrl} alt="Unterschrift" className="h-24 border-b border-dunkel" />
-            ) : (
-              <div className="h-24 w-64 border-b border-dunkel" />
-            )}
-            <div className="text-sm">
-              {e.unterschrift?.name} {e.unterschrift?.dataUrl && `· ${fmtDatumZeit(e.unterschrift.zeit)}`}
-            </div>
-          </div>
+        <div className="mt-3 grid grid-cols-2 gap-4" style={{ breakInside: 'avoid' }}>
+          {(zeigeUnterschriftSlots(e) ? unterschriftSlots(e, piloten) : []).map((slot) => {
+            const u = unterschriftFuer(e, slot)
+            return <UnterschriftDruck key={slot.key} titel={UNTERSCHRIFT_ROLLE_LABEL[slot.rolle]} name={u?.name || slot.name} dataUrl={u?.dataUrl} zeit={u?.zeit} />
+          })}
+          {weitereUnterschriften(e, piloten).map((u, i) => (
+            <UnterschriftDruck key={i} titel={UNTERSCHRIFT_ROLLE_LABEL[u.rolle]} name={u.name} dataUrl={u.dataUrl} zeit={u.zeit} />
+          ))}
+          {e.unterschrift && (e.unterschrift.dataUrl || e.unterschrift.name) && (
+            <UnterschriftDruck titel="Pilot (frühere Erfassung)" name={e.unterschrift.name} dataUrl={e.unterschrift.dataUrl} zeit={e.unterschrift.zeit} />
+          )}
         </div>
       </Abschnitt>
 
@@ -205,6 +225,18 @@ export function EinsatzProtokoll({
         </Abschnitt>
       )}
     </article>
+  )
+}
+
+function UnterschriftDruck({ titel, name, dataUrl, zeit }: { titel: string; name?: string; dataUrl?: string; zeit?: string }) {
+  return (
+    <div style={{ breakInside: 'avoid' }}>
+      <div className="text-xs">Unterschrift {titel}</div>
+      {dataUrl ? <img src={dataUrl} alt={`Unterschrift ${titel}`} className="h-20 max-w-full border-b border-dunkel object-contain" /> : <div className="h-20 border-b border-dunkel" />}
+      <div className="text-sm">
+        {name} {dataUrl && zeit && `· ${fmtDatumZeit(zeit)}`}
+      </div>
+    </div>
   )
 }
 

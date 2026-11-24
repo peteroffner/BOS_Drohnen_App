@@ -1,6 +1,7 @@
 import type { ChecklistVorlage, Einsatz } from '../../../db/types'
 import { phasenFortschritt } from './checkliste'
 import { laufenderFlug } from './einsatz'
+import { einsatzendeVollstaendig } from './einsatzende'
 
 export interface Schritt {
   nr: number
@@ -17,7 +18,6 @@ export function schritte(e: Einsatz, vorlage?: ChecklistVorlage): Schritt[] {
     const f = phasenFortschritt(vorlage, [phase], e.antworten)
     return { erledigt: f.vollstaendig, info: `${f.erledigt}/${f.gesamt}` }
   }
-  const nachStart = e.status === 'nachbereitung' || e.status === 'abgeschlossen'
   return [
     { nr: 1, titel: 'Einsatzdaten', kurz: 'Daten', erledigt: true },
     { nr: 2, titel: 'Vorbereitung', kurz: 'Vorb.', ...fp('vorbereitung') },
@@ -30,7 +30,13 @@ export function schritte(e: Einsatz, vorlage?: ChecklistVorlage): Schritt[] {
       erledigt: e.fluege.length > 0 && !laufenderFlug(e),
       info: laufenderFlug(e) ? 'läuft' : String(e.fluege.length),
     },
-    { nr: 6, titel: 'Einsatzende', kurz: 'Ende', erledigt: nachStart || !!e.einsatzende.einsatzleiter },
+    {
+      nr: 6,
+      titel: 'Einsatzende',
+      kurz: 'Ende',
+      // Einsatzleiter + BAZ (Flugdienst nur, wenn beteiligt); abgeschlossene Einsätze (auch alte Erfassung) gelten als erledigt
+      erledigt: e.status === 'abgeschlossen' || einsatzendeVollstaendig(e.einsatzende),
+    },
     { nr: 7, titel: 'Nachkontrolle', kurz: 'Nachk.', ...fp('nachkontrolle') },
     { nr: 8, titel: 'Abschluss', kurz: 'Abschl.', erledigt: e.status === 'abgeschlossen' },
   ]

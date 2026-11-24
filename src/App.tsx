@@ -1,28 +1,29 @@
-import { lazy } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
+import { lazySeite } from './components/seitenLaden'
+import { UpdateHinweis } from './components/UpdateHinweis'
 import { RequireOrg } from './features/einstellungen/RequireOrg'
 import { AuthProvider } from './features/auth/AuthProvider'
 import { RequireAuth } from './features/auth/RequireAuth'
 import { CLOUD } from './lib/supabase'
-const EinstellungenPage = lazy(() => import('./features/einstellungen/EinstellungenPage').then((m) => ({ default: m.EinstellungenPage })))
+const EinstellungenPage = lazySeite(() => import('./features/einstellungen/EinstellungenPage'), 'EinstellungenPage')
 // Modul A – Einsatz, Flugbuch, Notfall
-const StartPage = lazy(() => import('./features/einsatz/StartPage').then((m) => ({ default: m.StartPage })))
-const EinsatzListePage = lazy(() => import('./features/einsatz/EinsatzListePage').then((m) => ({ default: m.EinsatzListePage })))
-const EinsatzNeuPage = lazy(() => import('./features/einsatz/EinsatzNeuPage').then((m) => ({ default: m.EinsatzNeuPage })))
-const EinsatzDetailPage = lazy(() => import('./features/einsatz/EinsatzDetailPage').then((m) => ({ default: m.EinsatzDetailPage })))
-const FlugbuchPage = lazy(() => import('./features/flugbuch/FlugbuchPage').then((m) => ({ default: m.FlugbuchPage })))
-const NotfallPage = lazy(() => import('./features/notfall/NotfallPage').then((m) => ({ default: m.NotfallPage })))
+const StartPage = lazySeite(() => import('./features/einsatz/StartPage'), 'StartPage')
+const EinsatzListePage = lazySeite(() => import('./features/einsatz/EinsatzListePage'), 'EinsatzListePage')
+const EinsatzNeuPage = lazySeite(() => import('./features/einsatz/EinsatzNeuPage'), 'EinsatzNeuPage')
+const EinsatzDetailPage = lazySeite(() => import('./features/einsatz/EinsatzDetailPage'), 'EinsatzDetailPage')
+const FlugbuchPage = lazySeite(() => import('./features/flugbuch/FlugbuchPage'), 'FlugbuchPage')
+const NotfallPage = lazySeite(() => import('./features/notfall/NotfallPage'), 'NotfallPage')
 // Modul B – Piloten, Geräte, Wartung
-const PilotenListePage = lazy(() => import('./features/piloten/PilotenListePage').then((m) => ({ default: m.PilotenListePage })))
-const PilotDetailPage = lazy(() => import('./features/piloten/PilotDetailPage').then((m) => ({ default: m.PilotDetailPage })))
-const GeraeteListePage = lazy(() => import('./features/geraete/GeraeteListePage').then((m) => ({ default: m.GeraeteListePage })))
-const GeraetDetailPage = lazy(() => import('./features/geraete/GeraetDetailPage').then((m) => ({ default: m.GeraetDetailPage })))
+const PilotenListePage = lazySeite(() => import('./features/piloten/PilotenListePage'), 'PilotenListePage')
+const PilotDetailPage = lazySeite(() => import('./features/piloten/PilotDetailPage'), 'PilotDetailPage')
+const GeraeteListePage = lazySeite(() => import('./features/geraete/GeraeteListePage'), 'GeraeteListePage')
+const GeraetDetailPage = lazySeite(() => import('./features/geraete/GeraetDetailPage'), 'GeraetDetailPage')
 // Modul C – Karte, Auswertung, Export
-const KartePage = lazy(() => import('./features/karte/KartePage').then((m) => ({ default: m.KartePage })))
+const KartePage = lazySeite(() => import('./features/karte/KartePage'), 'KartePage')
 // Modul F – Benutzerverwaltung (nur Cloud-Modus)
-const BenutzerPage = lazy(() => import('./features/benutzer/BenutzerPage').then((m) => ({ default: m.BenutzerPage })))
-const AuswertungPage = lazy(() => import('./features/auswertung/AuswertungPage').then((m) => ({ default: m.AuswertungPage })))
+const BenutzerPage = lazySeite(() => import('./features/benutzer/BenutzerPage'), 'BenutzerPage')
+const AuswertungPage = lazySeite(() => import('./features/auswertung/AuswertungPage'), 'AuswertungPage')
 
 /** Lokal: Organisation einrichten wie in Phase 1. Cloud: Login + Mitgliedschaft. */
 const Zugang = CLOUD ? RequireAuth : RequireOrg
@@ -30,6 +31,7 @@ const Zugang = CLOUD ? RequireAuth : RequireOrg
 export default function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+      <UpdateHinweis />
       <AuthProvider>
         <Zugang>
           <Routes>

@@ -48,7 +48,7 @@ export function formatStunden(minuten: number): string {
 
 /**
  * Welche Abstandsregeln gelten:
- * - formular: Rechnung laut Checkliste v9 (Bescheid / SPECIFIC BOS, auch wenn noch nichts gewählt ist)
+ * - formular: Rechnung laut Checkliste v9 (Bescheid / SPECIFIC BOS / BOS-Flug, auch wenn noch nichts gewählt ist)
  * - A1/A2/A3: feste Abstände der Kategorie OPEN (VO (EU) 2019/947, UAS.OPEN.020/030/040)
  * - open_offen: OPEN gewählt, aber noch keine Unterkategorie
  */
@@ -151,7 +151,7 @@ export function abstandsRegel(modus: AbstandsModus, flughoeheM: number): Abstand
     default:
       return {
         ...basis,
-        titel: 'Berechnung laut Checkliste Drohnenflug v9 (Bescheid / SPECIFIC)',
+        titel: 'Berechnung laut Checkliste Drohnenflug v9 (Bescheid / SPECIFIC / BOS-Flug)',
         werte:
           h > 0
             ? [

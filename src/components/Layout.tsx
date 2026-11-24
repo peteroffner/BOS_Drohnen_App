@@ -1,5 +1,5 @@
 import { BookOpen, ClipboardList, Cog, Gauge, Home, Map, Plane, TriangleAlert, UserCog, Users } from 'lucide-react'
-import { Suspense, type ReactNode } from 'react'
+import { Suspense, useEffect, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { BenutzerBereich } from '../features/auth/BenutzerBereich'
 import { useRolle } from '../features/auth/kontext'
@@ -7,6 +7,9 @@ import { darf, type Aktion } from '../lib/rechte'
 import { CLOUD } from '../lib/supabase'
 import { useOrg } from '../lib/useOrg'
 import { SyncStatusAnzeige } from '../sync/SyncStatusAnzeige'
+import { LadeBalken, SeiteLaedt } from './LadeAnzeige'
+import { SeitenFehlerGrenze } from './SeitenFehlerGrenze'
+import { seitenVorladen } from './seitenLaden'
 import { cx } from './ui'
 
 type NavEintrag = { to: string; label: string; icon: ReactNode; mobile?: boolean; nurCloud?: boolean; recht?: Aktion }
@@ -52,8 +55,12 @@ export function NotfallButton({ className }: { className?: string }) {
 export function Layout() {
   const org = useOrg()
   const nav = useNav()
+  const { pathname } = useLocation()
+  // alle Seiten im Leerlauf vorladen: Seitenwechsel ohne Netz, robust gegen neue Deploys
+  useEffect(() => seitenVorladen(), [])
   return (
     <div className="flex min-h-full flex-col md:flex-row">
+      <LadeBalken />
       {/* Seitenleiste (Tablet/Desktop) */}
       <aside className="no-print sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto bg-dunkel text-white md:flex">
         <div className="border-b-4 border-rot-700 px-4 py-4">
@@ -100,9 +107,11 @@ export function Layout() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-4 md:px-6 md:pb-8 md:pt-6">
-          <Suspense fallback={null}>
-            <Outlet />
-          </Suspense>
+          <SeitenFehlerGrenze resetKey={pathname}>
+            <Suspense fallback={<SeiteLaedt />}>
+              <Outlet />
+            </Suspense>
+          </SeitenFehlerGrenze>
         </main>
 
         {/* Navigation unten (Smartphone) */}

@@ -1,19 +1,28 @@
-import { LogOut } from 'lucide-react'
+import { Clock, CornerDownRight } from 'lucide-react'
 import type { Einsatz } from '../../../db/types'
-import { Button, Card } from '../../../components/ui'
+import { Button, Card, Checkbox, cx } from '../../../components/ui'
 import { jetzt } from '../../../db/db'
-import { fromLocalInput, toLocalInput } from '../../../lib/format'
-import { EINSATZENDE_ZEILEN, laufenderFlug } from '../logic/einsatz'
+import { fmtDatumZeit, fromLocalInput, toLocalInput } from '../../../lib/format'
+import { laufenderFlug } from '../logic/einsatz'
+import { alteEinsatzendeEintraege, einsatzendeZeilen, FLUGDIENST_AKTIV_LABEL } from '../logic/einsatzende'
+import type { EinsatzendeZeitKey } from '../logic/einsatzende'
 import { aendereEinsatz } from '../data'
+
+/** Flugbetrieb ist mit der ersten Abmeldung beendet → Nachbereitung (nur ohne laufenden Flug) */
+function nachbereitungWennMoeglich(e: Einsatz) {
+  if (!laufenderFlug(e) && (e.status === 'vorbereitung' || e.status === 'laufend')) e.status = 'nachbereitung'
+}
 
 /** Schritt 6: Abmeldungen beim Einsatzende */
 export function EinsatzendeSchritt({ einsatz, gesperrt }: { einsatz: Einsatz; gesperrt: boolean }) {
   const laeuft = !!laufenderFlug(einsatz)
-  const setze = (key: keyof Einsatz['einsatzende'], wert: string | undefined) =>
+  const ende = einsatz.einsatzende ?? {}
+  const setze = (key: EinsatzendeZeitKey, wert: string | undefined) =>
     aendereEinsatz(einsatz.id, (e) => {
       e.einsatzende = { ...e.einsatzende, [key]: wert }
-      if (wert && !laufenderFlug(e) && (e.status === 'vorbereitung' || e.status === 'laufend')) e.status = 'nachbereitung'
+      if (wert) nachbereitungWennMoeglich(e)
     })
+  const alt = alteEinsatzendeEintraege(ende)
 
   return (
     <Card title="Einsatzende – Abmeldung">
@@ -23,41 +32,86 @@ export function EinsatzendeSchritt({ einsatz, gesperrt }: { einsatz: Einsatz; ge
         </p>
       )}
       <div className="flex flex-col divide-y divide-linie">
-        {EINSATZENDE_ZEILEN.map((z) => (
-          <div key={z.key} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
-            <span className="font-semibold sm:w-72">{z.label}</span>
-            <div className="flex flex-1 flex-wrap items-center gap-2">
-              <input
-                type="datetime-local"
-                aria-label={`${z.label} – Zeit`}
-                className="input max-w-xs"
-                value={toLocalInput(einsatz.einsatzende[z.key] as string | undefined)}
-                disabled={gesperrt}
-                onChange={(e) => void setze(z.key, fromLocalInput(e.target.value))}
-              />
-              {!gesperrt && (
-                <Button variant={einsatz.einsatzende[z.key] ? 'secondary' : 'primary'} icon={<LogOut size={18} />} onClick={() => void setze(z.key, jetzt())}>
-                  Jetzt abmelden
-                </Button>
-              )}
-            </div>
+        {einsatzendeZeilen(ende).map((z) => (
+          <div key={z.key}>
+            <ZeitZeile label={z.label} wert={z.zeit} eingerueckt={z.eingerueckt} gesperrt={gesperrt} onSetze={(w) => void setze(z.key, w)} />
+            {z.key === 'einsatzleiter' && (
+              <div className="border-t border-linie py-2">
+                <Checkbox
+                  checked={!!ende.flugdienstAktiv}
+                  disabled={gesperrt}
+                  label={FLUGDIENST_AKTIV_LABEL}
+                  hint="Nur dann ist eine Abmeldung beim Flugdienst erforderlich."
+                  onChange={(v) =>
+                    void aendereEinsatz(einsatz.id, (e) => {
+                      e.einsatzende = { ...e.einsatzende, flugdienstAktiv: v || undefined }
+                    })
+                  }
+                />
+              </div>
+            )}
           </div>
         ))}
       </div>
+
+      {alt.length > 0 && (
+        <div className="mt-3 rounded-md border border-linie bg-flaeche p-3 text-sm">
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-600">Frühere Erfassung</p>
+          <ul className="flex flex-col gap-0.5">
+            {alt.map((a) => (
+              <li key={a.label}>
+                {a.label}: <span className="font-semibold tabular-nums">{fmtDatumZeit(a.zeit)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {!gesperrt && einsatz.status !== 'nachbereitung' && !laeuft && (
         <div className="mt-3">
-          <Button
-            variant="secondary"
-            onClick={() =>
-              void aendereEinsatz(einsatz.id, (e) => {
-                if (!laufenderFlug(e)) e.status = 'nachbereitung'
-              })
-            }
-          >
+          <Button variant="secondary" onClick={() => void aendereEinsatz(einsatz.id, nachbereitungWennMoeglich)}>
             Flugbetrieb beenden → Nachbereitung
           </Button>
         </div>
       )}
     </Card>
+  )
+}
+
+function ZeitZeile({
+  label,
+  wert,
+  eingerueckt,
+  gesperrt,
+  onSetze,
+}: {
+  label: string
+  wert?: string
+  eingerueckt?: boolean
+  gesperrt: boolean
+  onSetze: (wert: string | undefined) => void
+}) {
+  return (
+    <div className={cx('flex flex-col gap-2 py-3 sm:flex-row sm:items-center', eingerueckt && 'ml-4 border-l-4 border-linie pl-3 sm:ml-8')}>
+      <span className="flex items-start gap-1 font-semibold sm:w-80">
+        {eingerueckt && <CornerDownRight size={18} className="mt-0.5 shrink-0 text-gray-500" aria-hidden />}
+        {label}
+      </span>
+      <div className="flex flex-1 flex-wrap items-center gap-2">
+        <input
+          type="datetime-local"
+          aria-label={`${label} – Zeit`}
+          className="input min-h-11 max-w-[15rem]"
+          value={toLocalInput(wert)}
+          disabled={gesperrt}
+          onChange={(e) => onSetze(fromLocalInput(e.target.value))}
+        />
+        {!gesperrt && (
+          <Button variant={wert ? 'secondary' : 'primary'} icon={<Clock size={18} />} onClick={() => onSetze(jetzt())} aria-label={`${label}: jetzt`}>
+            Jetzt
+          </Button>
+        )}
+      </div>
+    </div>
   )
 }

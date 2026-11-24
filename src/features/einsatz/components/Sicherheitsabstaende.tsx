@@ -6,7 +6,7 @@ const m = (n: number) => `${n.toLocaleString('de-AT')} m`
 
 /**
  * Sicherheitsabstände passend zur Rechtsgrundlage:
- * Bescheid / SPECIFIC BOS → Rechnung laut Checkliste v9 Seite 1,
+ * Bescheid / SPECIFIC BOS / BOS-Flug → Rechnung laut Checkliste v9 Seite 1,
  * OPEN A1/A2/A3 → feste Abstände der Kategorie OPEN.
  */
 export function Sicherheitsabstaende({

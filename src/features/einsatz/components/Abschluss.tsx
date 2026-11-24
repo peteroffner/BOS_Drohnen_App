@@ -1,27 +1,51 @@
-import { Lock, NotebookPen } from 'lucide-react'
+import { CheckCircle2, Lock, NotebookPen, PenLine, TriangleAlert, Wrench } from 'lucide-react'
 import { useState } from 'react'
-import type { Einsatz } from '../../../db/types'
-import { Badge, Button, Card, Checkbox, Segmented, TextArea, TextInput } from '../../../components/ui'
+import type { Einsatz, Geraet, Pilot } from '../../../db/types'
+import { Badge, Button, Card, Checkbox, Modal, Segmented, TextArea, TextInput } from '../../../components/ui'
 import { useMitgliedschaft } from '../../auth/kontext'
 import { mitgliedName } from '../../auth/logik'
-import { jetzt } from '../../../db/db'
+import { db, jetzt } from '../../../db/db'
 import { fmtDatumZeit, fromDateInput, toDateInput } from '../../../lib/format'
-import { abschlussHindernisse, rolleName } from '../logic/einsatz'
+import {
+  abschlussHindernisseNeu,
+  setzeUnterschrift,
+  UNTERSCHRIFT_ROLLE_LABEL,
+  unterschriftFuer,
+  unterschriftSlots,
+  weitereUnterschriften,
+  zeigeUnterschriftSlots,
+} from '../logic/abschluss'
+import type { UnterschriftSlot } from '../logic/abschluss'
+import { GERAET_STATUS_LABEL } from '../logic/einsatz'
 import { aendereEinsatz } from '../data'
 import { AutoFeld } from './AutoFeld'
 import { UnterschriftFeld } from './Unterschrift'
 
 const speichere = (id: string, patch: Partial<Einsatz>) => aendereEinsatz(id, (e) => Object.assign(e, patch))
 
-/** Schritt 8: Anmerkungen, Unfall, Unterschrift, Abschließen */
-export function AbschlussSchritt({ einsatz, nurAnsicht = false, darfNachtrag = true }: { einsatz: Einsatz; nurAnsicht?: boolean; darfNachtrag?: boolean }) {
+/** Schritt 8: Anmerkungen, Unfall, Unterschriften, Abschließen */
+export function AbschlussSchritt({
+  einsatz,
+  piloten,
+  geraete,
+  nurAnsicht = false,
+  darfNachtrag = true,
+}: {
+  einsatz: Einsatz
+  piloten: Pilot[]
+  geraete: Geraet[]
+  nurAnsicht?: boolean
+  darfNachtrag?: boolean
+}) {
   const abgeschlossen = einsatz.status === 'abgeschlossen'
   /** schreibgeschützt: abgeschlossen oder keine Berechtigung */
   const gesperrt = abgeschlossen || nurAnsicht
   const [ohneFlug, setOhneFlug] = useState(false)
-  const [bestaetigen, setBestaetigen] = useState(false)
-  const hindernisse = abschlussHindernisse(einsatz, ohneFlug)
-  const unterschriftName = einsatz.unterschrift?.name ?? rolleName(einsatz.rollen.pilot)
+  const [dialog, setDialog] = useState(false)
+  const hindernisse = abschlussHindernisseNeu(einsatz, piloten, ohneFlug)
+  const slots = zeigeUnterschriftSlots(einsatz) ? unterschriftSlots(einsatz, piloten) : []
+  const extra = weitereUnterschriften(einsatz, piloten)
+  const alt = einsatz.unterschrift
 
   return (
     <div className="flex flex-col gap-4">
@@ -72,34 +96,30 @@ export function AbschlussSchritt({ einsatz, nurAnsicht = false, darfNachtrag = t
         </div>
       </Card>
 
-      <Card title="Unterschrift Pilot">
-        <div className="flex flex-col gap-3">
-          <AutoFeld
-            label="Name"
-            wert={unterschriftName}
-            disabled={gesperrt}
-            speichern={(name) =>
-              void aendereEinsatz(einsatz.id, (e) => {
-                if (e.unterschrift) e.unterschrift.name = name
-                else e.unterschrift = { name, dataUrl: '', zeit: jetzt() }
-              })
-            }
-          />
-          {gesperrt ? (
-            einsatz.unterschrift?.dataUrl && (
-              <img src={einsatz.unterschrift.dataUrl} alt="Unterschrift Pilot" className="h-40 w-full rounded-md border border-linie bg-white object-contain" />
-            )
-          ) : (
-            <UnterschriftFeld
-              wert={einsatz.unterschrift?.dataUrl || undefined}
-              onChange={(dataUrl) =>
-                void aendereEinsatz(einsatz.id, (e) => {
-                  e.unterschrift = { name: e.unterschrift?.name || unterschriftName, dataUrl: dataUrl ?? '', zeit: jetzt() }
-                })
-              }
-            />
+      <Card
+        title="Unterschriften"
+        actions={
+          slots.length > 0 && (
+            <Badge color={slots.every((s) => unterschriftFuer(einsatz, s)?.dataUrl) ? 'gruen' : 'gelb'}>
+              {slots.filter((s) => unterschriftFuer(einsatz, s)?.dataUrl).length}/{slots.length}
+            </Badge>
+          )
+        }
+      >
+        {!gesperrt && (
+          <p className="mb-3 text-sm text-gray-600">Jeder Pilot des Einsatzes und der Gruppenkommandant unterschreiben einzeln. Piloten werden in Schritt 1 (Einsatzdaten) eingetragen.</p>
+        )}
+        <div className="grid gap-4 lg:grid-cols-2">
+          {slots.map((s) => (
+            // freies Pilot-Feld: Schlüssel ändert sich mit dem Namen → stabiler React-key
+            <UnterschriftKarte key={s.nameAenderbar && s.rolle === 'pilot' ? 'pilot-frei' : s.key} einsatz={einsatz} slot={s} gesperrt={gesperrt} />
+          ))}
+          {extra.map((u, i) => (
+            <UnterschriftAnzeige key={`x${i}`} titel={`${UNTERSCHRIFT_ROLLE_LABEL[u.rolle]} (nicht mehr eingetragen)`} name={u.name} dataUrl={u.dataUrl} zeit={u.zeit} />
+          ))}
+          {alt && (alt.dataUrl || alt.name) && (
+            <UnterschriftAnzeige titel="Unterschrift Pilot (frühere Erfassung)" name={alt.name} dataUrl={alt.dataUrl} zeit={alt.zeit} />
           )}
-          {einsatz.unterschrift?.dataUrl && <p className="text-xs text-gray-600">Unterschrieben am {fmtDatumZeit(einsatz.unterschrift.zeit)}</p>}
         </div>
       </Card>
 
@@ -108,6 +128,12 @@ export function AbschlussSchritt({ einsatz, nurAnsicht = false, darfNachtrag = t
           <p className="flex items-center gap-2 font-semibold text-ok">
             <Lock size={18} /> Einsatz abgeschlossen am {fmtDatumZeit(einsatz.abgeschlossenAm)} – schreibgeschützt.
           </p>
+          {einsatz.abschlussBestaetigung && (
+            <ul className="mt-2 text-sm">
+              <li>Drohne wieder einsatzbereit: <strong>{einsatz.abschlussBestaetigung.geraetEinsatzbereit ? 'ja' : 'nein'}</strong></li>
+              <li>Drohne wieder in der Stationierungsfeuerwehr: <strong>{einsatz.abschlussBestaetigung.geraetInStationierung ? 'ja' : 'nein'}</strong></li>
+            </ul>
+          )}
         </Card>
       ) : nurAnsicht ? null : (
         <Card title="Einsatz abschließen">
@@ -122,37 +148,192 @@ export function AbschlussSchritt({ einsatz, nurAnsicht = false, darfNachtrag = t
             </ul>
           )}
           <p className="mb-3 text-sm text-gray-600">Nach dem Abschluss sind keine Änderungen mehr möglich – nur noch protokollierte Nachträge.</p>
-          {bestaetigen ? (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="lg"
-                icon={<Lock size={20} />}
-                disabled={hindernisse.length > 0}
-                onClick={async () => {
-                  await aendereEinsatz(einsatz.id, (e) => {
-                    if (abschlussHindernisse(e, ohneFlug).length) return
-                    e.status = 'abgeschlossen'
-                    e.abgeschlossenAm = jetzt()
-                  })
-                  setBestaetigen(false)
-                }}
-              >
-                Ja, endgültig abschließen
-              </Button>
-              <Button size="lg" variant="secondary" onClick={() => setBestaetigen(false)}>
-                Abbrechen
-              </Button>
-            </div>
-          ) : (
-            <Button size="lg" icon={<Lock size={20} />} disabled={hindernisse.length > 0} onClick={() => setBestaetigen(true)}>
-              Einsatz abschließen
-            </Button>
-          )}
+          <Button size="lg" icon={<Lock size={20} />} disabled={hindernisse.length > 0} onClick={() => setDialog(true)}>
+            Einsatz abschließen
+          </Button>
         </Card>
+      )}
+
+      {dialog && !gesperrt && (
+        <AbschlussDialog
+          einsatz={einsatz}
+          geraete={geraete}
+          onClose={() => setDialog(false)}
+          onAbschliessen={async (bestaetigung) => {
+            await aendereEinsatz(einsatz.id, (e) => {
+              if (abschlussHindernisseNeu(e, piloten, ohneFlug).length) return
+              e.abschlussBestaetigung = bestaetigung
+              e.status = 'abgeschlossen'
+              e.abgeschlossenAm = jetzt()
+            })
+            setDialog(false)
+          }}
+        />
       )}
 
       {abgeschlossen && <Nachtraege einsatz={einsatz} darfHinzufuegen={darfNachtrag} />}
     </div>
+  )
+}
+
+function UnterschriftKarte({ einsatz, slot, gesperrt }: { einsatz: Einsatz; slot: UnterschriftSlot; gesperrt: boolean }) {
+  const u = unterschriftFuer(einsatz, slot)
+  const titel = UNTERSCHRIFT_ROLLE_LABEL[slot.rolle]
+  const name = u?.name || slot.name
+  if (gesperrt) return <UnterschriftAnzeige titel={titel} name={name} dataUrl={u?.dataUrl} zeit={u?.zeit} />
+  const setze = (patch: { name?: string; dataUrl?: string }) =>
+    aendereEinsatz(einsatz.id, (e) => {
+      e.unterschriften = setzeUnterschrift(e.unterschriften, slot, patch, jetzt())
+    })
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-linie p-3" data-testid={`unterschrift-${slot.rolle}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-2 font-semibold">
+          <PenLine size={18} aria-hidden /> {titel}
+          {!slot.nameAenderbar && <span className="font-normal">– {name || 'ohne Namen'}</span>}
+        </span>
+        {u?.dataUrl ? (
+          <Badge color="gruen">
+            <CheckCircle2 size={14} /> unterschrieben
+          </Badge>
+        ) : (
+          <Badge color="gelb">offen</Badge>
+        )}
+      </div>
+      {slot.nameAenderbar && (
+        <AutoFeld
+          label={`Name ${titel}`}
+          wert={name}
+          placeholder={slot.rolle === 'gruppenkommandant' ? 'Name Gruppenkommandant' : 'Name Pilot'}
+          speichern={(n) => void setze({ name: n })}
+        />
+      )}
+      <UnterschriftFeld
+        label={`Unterschrift ${titel} ${name}`.trim()}
+        wert={u?.dataUrl || undefined}
+        onChange={(dataUrl) => void setze({ dataUrl: dataUrl ?? '' })}
+      />
+      {u?.dataUrl && <p className="text-xs text-gray-600">Unterschrieben am {fmtDatumZeit(u.zeit)}</p>}
+    </div>
+  )
+}
+
+function UnterschriftAnzeige({ titel, name, dataUrl, zeit }: { titel: string; name?: string; dataUrl?: string; zeit?: string }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-md border border-linie p-3">
+      <span className="font-semibold">
+        {titel}
+        {name && <span className="font-normal"> – {name}</span>}
+      </span>
+      {dataUrl ? (
+        <img src={dataUrl} alt={`${titel} ${name ?? ''}`.trim()} className="h-40 w-full rounded-md border border-linie bg-white object-contain" />
+      ) : (
+        <p className="text-sm text-gray-600">nicht unterschrieben</p>
+      )}
+      {dataUrl && zeit && <p className="text-xs text-gray-600">Unterschrieben am {fmtDatumZeit(zeit)}</p>}
+    </div>
+  )
+}
+
+type JaNein = 'ja' | 'nein'
+
+/** Bestätigungsdialog „Einsatz abschließen?“ mit Fragen zum Gerät */
+function AbschlussDialog({
+  einsatz,
+  geraete,
+  onClose,
+  onAbschliessen,
+}: {
+  einsatz: Einsatz
+  geraete: Geraet[]
+  onClose: () => void
+  onAbschliessen: (b: NonNullable<Einsatz['abschlussBestaetigung']>) => Promise<void>
+}) {
+  const [bereit, setBereit] = useState<JaNein | undefined>(einsatz.abschlussBestaetigung ? (einsatz.abschlussBestaetigung.geraetEinsatzbereit ? 'ja' : 'nein') : undefined)
+  const [station, setStation] = useState<JaNein | undefined>(
+    einsatz.abschlussBestaetigung ? (einsatz.abschlussBestaetigung.geraetInStationierung ? 'ja' : 'nein') : undefined,
+  )
+  const [laeuft, setLaeuft] = useState(false)
+  const [wartung, setWartung] = useState<'aus' | 'ok' | 'fehler'>('aus')
+  const eigene = geraete.filter((g) => einsatz.geraetIds.includes(g.id))
+  const optionen = [
+    { value: 'ja' as const, label: 'Ja' },
+    { value: 'nein' as const, label: 'Nein' },
+  ]
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Einsatz abschließen?"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Abbrechen
+          </Button>
+          <Button
+            icon={<Lock size={18} />}
+            disabled={!bereit || !station || laeuft}
+            onClick={async () => {
+              setLaeuft(true)
+              try {
+                await onAbschliessen({ geraetEinsatzbereit: bereit === 'ja', geraetInStationierung: station === 'ja' })
+              } finally {
+                setLaeuft(false)
+              }
+            }}
+          >
+            Ja, abschließen
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Segmented label="Ist die Drohne wieder einsatzbereit?" value={bereit} onChange={setBereit} options={optionen} />
+        {bereit === 'nein' && (
+          <div className="flex flex-col gap-2 rounded-md bg-warn-bg p-3 text-warn" role="alert">
+            <p className="flex items-start gap-2 font-semibold">
+              <TriangleAlert size={18} className="mt-0.5 shrink-0" /> Drohne nicht einsatzbereit – bitte Mangel erfassen und das Gerät auf „Wartung“ setzen.
+            </p>
+            {eigene.length > 0 && (
+              <>
+                <ul className="text-sm text-anthrazit">
+                  {eigene.map((g) => (
+                    <li key={g.id}>
+                      {g.name}: <strong>{GERAET_STATUS_LABEL[g.status]}</strong>
+                    </li>
+                  ))}
+                </ul>
+                {eigene.some((g) => g.status === 'einsatzbereit') ? (
+                  <div>
+                    <Button
+                      variant="secondary"
+                      icon={<Wrench size={18} />}
+                      onClick={async () => {
+                        try {
+                          for (const g of eigene) if (g.status === 'einsatzbereit') await db.geraete.update(g.id, { status: 'wartung' })
+                          setWartung('ok')
+                        } catch (err) {
+                          console.error(err)
+                          setWartung('fehler')
+                        }
+                      }}
+                    >
+                      Gerät{eigene.length === 1 ? '' : 'e'} auf Status „Wartung“ setzen
+                    </Button>
+                  </div>
+                ) : (
+                  wartung === 'ok' && <p className="text-sm font-semibold text-ok">Status „Wartung“ gesetzt.</p>
+                )}
+                {wartung === 'fehler' && <p className="text-sm font-semibold text-fehler">Status konnte nicht geändert werden (Berechtigung?).</p>}
+              </>
+            )}
+          </div>
+        )}
+        <Segmented label="Ist die Drohne wieder in der Stationierungsfeuerwehr?" value={station} onChange={setStation} options={optionen} />
+        <p className="text-sm text-gray-600">Nach dem Abschluss sind keine Änderungen mehr möglich – nur noch protokollierte Nachträge.</p>
+      </div>
+    </Modal>
   )
 }
 

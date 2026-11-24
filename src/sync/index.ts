@@ -436,19 +436,47 @@ async function anwenden(t: SyncTabelle, zeilen: ServerZeile[], gen: number): Pro
       .filter((e) => e.status === 'offen')
       .toArray()
     const lokalGeaendert = new Set(offen.map((e) => e.id))
+    // Unveränderte Datensätze NICHT erneut schreiben: Jeder Schreibvorgang weckt alle useLiveQuery-Abfragen
+    // der Tabelle auf (Seiten rechnen neu). Der Pull überlappt absichtlich (PULL_UEBERLAPPUNG_MS) und liefert
+    // nach eigenem Push / Realtime-Ereignis meist genau den Stand, der lokal schon liegt.
+    const lokal = (await tabelle(t).bulkGet(zeilen.map((z) => z.id))) as (Datensatz | undefined)[]
     const puts: Datensatz[] = []
     const loeschen: string[] = []
-    for (const z of zeilen) {
-      if (lokalGeaendert.has(z.id)) continue
-      if (z.deleted) loeschen.push(z.id)
-      else puts.push({ ...z.data, id: z.id })
-    }
+    zeilen.forEach((z, i) => {
+      if (lokalGeaendert.has(z.id)) return
+      const vorhanden = lokal[i]
+      if (z.deleted) {
+        if (vorhanden) loeschen.push(z.id)
+        return
+      }
+      const neu = { ...z.data, id: z.id }
+      if (!vorhanden || !gleicherInhalt(vorhanden, neu)) puts.push(neu)
+    })
     if (puts.length) await tabelle(t).bulkPut(puts)
     if (loeschen.length) await tabelle(t).bulkDelete(loeschen)
     const max = zeilen[zeilen.length - 1].updated_at
     const alt = (await db.einstellungen.get(cursorKey(t)))?.value as string | undefined
     if (!alt || alt < max) await db.einstellungen.put({ key: cursorKey(t), value: max })
   })
+}
+
+/**
+ * Inhaltlicher Vergleich wie nach einem JSON-Rundlauf (jsonb): Reihenfolge der Schlüssel egal,
+ * Felder mit `undefined` gelten als nicht vorhanden.
+ */
+export function gleicherInhalt(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const bb = b as unknown[]
+    return a.length === bb.length && a.every((x, i) => gleicherInhalt(x ?? null, bb[i] ?? null))
+  }
+  const ao = a as Record<string, unknown>
+  const bo = b as Record<string, unknown>
+  const ka = Object.keys(ao).filter((k) => ao[k] !== undefined)
+  const kb = Object.keys(bo).filter((k) => bo[k] !== undefined)
+  return ka.length === kb.length && ka.every((k) => k in bo && gleicherInhalt(ao[k], bo[k]))
 }
 
 // ------------------------------------------------------------------ UI-Status

@@ -1,11 +1,38 @@
-import { CheckCircle2, Circle, ExternalLink, ShieldAlert } from 'lucide-react'
+import { CheckCircle2, Circle, CloudSun, ExternalLink, Plus, ShieldAlert, TriangleAlert } from 'lucide-react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { db } from '../../../db/db'
 import type { ChecklistAntwort, ChecklistItem, ChecklistSektion, Einsatz } from '../../../db/types'
 import { Badge, Button, Card, Checkbox, cx, Segmented } from '../../../components/ui'
 import { fmtDatumZeit, fromLocalInput, toLocalInput } from '../../../lib/format'
-import { DRONESPACE_URL, gewaehlteOptionen, istDronespaceItem, istGruppe, itemErledigt, parseZahlAntwort, sektionFortschritt } from '../logic/checkliste'
+import {
+  DRONESPACE_URL,
+  FUNK_FELDER,
+  FUNK_ITEM_ID,
+  funkgeraeteVorschlaege,
+  gewaehlteOptionen,
+  HILFSKRAEFTE_ITEM_ID,
+  istDronespaceItem,
+  istGruppe,
+  itemErledigt,
+  parseZahlAntwort,
+  punktZustand,
+  sektionFortschritt,
+  WETTER_ITEM_ID,
+  windyUrl,
+  type PunktZustand,
+} from '../logic/checkliste'
+import { rolleName } from '../logic/einsatz'
 import { AutoFeld } from './AutoFeld'
 
+/** Einfärbung je Zustand: grün = erledigt, rot = Antwort bedeutet ein Problem, weiß = offen */
+const ZUSTAND_KLASSE: Record<PunktZustand, string> = {
+  offen: 'border-linie bg-white',
+  ok: 'border-ok/40 bg-ok-bg',
+  problem: 'border-fehler bg-fehler-bg',
+}
 
 interface Ctx {
   einsatz: Einsatz
@@ -23,9 +50,9 @@ export function ChecklisteSektion({ sektion, ...ctx }: Ctx & { sektion: Checklis
     >
       {sektion.hinweis && <p className="mb-3 rounded-md bg-flaeche p-3 text-sm text-gray-700">{sektion.hinweis}</p>}
       <FortschrittBalken erledigt={f.erledigt} gesamt={f.gesamt} />
-      <ol className="mt-2 flex flex-col divide-y divide-linie">
+      <ol className="mt-3 flex flex-col gap-2">
         {sektion.items.map((it) => (
-          <li key={it.id} className="py-3">
+          <li key={it.id}>
             <ItemFeld item={it} {...ctx} />
           </li>
         ))}
@@ -51,10 +78,12 @@ export function FortschrittBalken({ erledigt, gesamt }: { erledigt: number; gesa
   )
 }
 
-function ItemKopf({ item, erledigt, uebersteuert }: { item: ChecklistItem; erledigt: boolean; uebersteuert?: boolean }) {
+function ItemKopf({ item, erledigt, problem, uebersteuert }: { item: ChecklistItem; erledigt: boolean; problem?: boolean; uebersteuert?: boolean }) {
   return (
     <div className="flex items-start gap-2">
-      {item.pflicht || istGruppe(item) ? (
+      {problem ? (
+        <TriangleAlert size={20} className="mt-0.5 shrink-0 text-fehler" aria-label="Problem" />
+      ) : item.pflicht || istGruppe(item) ? (
         erledigt ? (
           <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-ok" aria-label="erledigt" />
         ) : (
@@ -83,8 +112,9 @@ function ItemKopf({ item, erledigt, uebersteuert }: { item: ChecklistItem; erled
 }
 
 /** Ein Checklisten-Punkt inkl. Unterpunkte und Folgefelder */
-export function ItemFeld({ item, einsatz, gesperrt, onAntwort, unter }: Ctx & { item: ChecklistItem; unter?: boolean }) {
+export function ItemFeld({ item, einsatz, gesperrt, onAntwort, unter, datalist }: Ctx & { item: ChecklistItem; unter?: boolean; datalist?: string }) {
   const erledigt = itemErledigt(item, einsatz.antworten)
+  const zustand = punktZustand(item, einsatz.antworten)
   const uebersteuert = (einsatz.uebersteuerungen ?? []).some((u) => u.itemId === item.id) && !erledigt
   const wert = einsatz.antworten[item.id]
   const gruppe = istGruppe(item)
@@ -119,10 +149,10 @@ export function ItemFeld({ item, einsatz, gesperrt, onAntwort, unter }: Ctx & { 
   } else {
     feld = (
       <>
-        <ItemKopf item={item} erledigt={erledigt} uebersteuert={uebersteuert} />
+        <ItemKopf item={item} erledigt={erledigt} problem={zustand === 'problem'} uebersteuert={uebersteuert} />
         {!gruppe && (
           <div className="mt-2 pl-7">
-            <Eingabe item={item} wert={wert} gesperrt={gesperrt} onAntwort={onAntwort} />
+            <Eingabe item={item} wert={wert} gesperrt={gesperrt} onAntwort={onAntwort} datalist={datalist} />
           </div>
         )}
       </>
@@ -132,8 +162,10 @@ export function ItemFeld({ item, einsatz, gesperrt, onAntwort, unter }: Ctx & { 
   const folge = gewaehlteOptionen(item, wert).flatMap((o) => o.folgeFelder ?? [])
 
   return (
-    <div>
+    <div className={cx('rounded-md border transition-colors', unter ? 'px-2 py-1' : 'px-3 py-2', ZUSTAND_KLASSE[zustand])} data-zustand={zustand}>
       {feld}
+      {item.id === WETTER_ITEM_ID && <WindyLink einsatz={einsatz} />}
+      {item.id === HILFSKRAEFTE_ITEM_ID && <Hilfskraefte einsatz={einsatz} />}
       {istDronespaceItem(item) && (
         <div className="mt-1 flex flex-wrap items-center gap-2 pl-9">
           <a
@@ -149,9 +181,11 @@ export function ItemFeld({ item, einsatz, gesperrt, onAntwort, unter }: Ctx & { 
       )}
       {(item.unterpunkte?.length || folge.length) ? (
         <div className={cx('mt-2 flex flex-col gap-2 border-l-4 border-linie pl-3', item.typ === 'check' && !gruppe ? 'ml-3' : 'ml-7')}>
-          {item.unterpunkte?.map((u) => (
-            <ItemFeld key={u.id} item={u} unter {...ctx} />
-          ))}
+          {item.id === FUNK_ITEM_ID ? (
+            <FunkFelder item={item} {...ctx} />
+          ) : (
+            item.unterpunkte?.map((u) => <ItemFeld key={u.id} item={u} unter {...ctx} />)
+          )}
           {folge.map((u) => (
             <ItemFeld key={u.id} item={u} unter {...ctx} />
           ))}
@@ -161,11 +195,23 @@ export function ItemFeld({ item, einsatz, gesperrt, onAntwort, unter }: Ctx & { 
   )
 }
 
-function Eingabe({ item, wert, gesperrt, onAntwort }: { item: ChecklistItem; wert: ChecklistAntwort | undefined; gesperrt: boolean; onAntwort: Ctx['onAntwort'] }) {
+function Eingabe({
+  item,
+  wert,
+  gesperrt,
+  onAntwort,
+  datalist,
+}: {
+  item: ChecklistItem
+  wert: ChecklistAntwort | undefined
+  gesperrt: boolean
+  onAntwort: Ctx['onAntwort']
+  datalist?: string
+}) {
   const aria = item.label
   switch (item.typ) {
     case 'text':
-      return <AutoFeld wert={typeof wert === 'string' ? wert : ''} speichern={(v) => onAntwort(item, v.trim() ? v : undefined)} disabled={gesperrt} ariaLabel={aria} />
+      return <AutoFeld wert={typeof wert === 'string' ? wert : ''} speichern={(v) => onAntwort(item, v.trim() ? v : undefined)} disabled={gesperrt} ariaLabel={aria} list={datalist} />
     case 'zahl':
       return (
         <AutoFeld
@@ -221,10 +267,15 @@ function Eingabe({ item, wert, gesperrt, onAntwort }: { item: ChecklistItem; wer
                 onClick={() => onAntwort(item, an ? undefined : o.id)}
                 className={cx(
                   'flex min-h-11 items-center gap-3 rounded-md border px-3 py-2 text-left text-base transition-colors disabled:cursor-not-allowed',
-                  an ? (o.erzeugtMangel ? 'border-fehler bg-fehler-bg font-semibold text-fehler' : 'border-rot-700 bg-rot-50 font-semibold') : 'border-linie bg-white hover:bg-flaeche',
+                  an ? (o.erzeugtMangel ? 'border-fehler bg-fehler-bg font-semibold text-fehler' : 'border-ok bg-white font-semibold') : 'border-linie bg-white hover:bg-flaeche',
                 )}
               >
-                <span className={cx('h-5 w-5 shrink-0 rounded-full border-2', an ? 'border-rot-700 bg-rot-700 shadow-[inset_0_0_0_3px_white]' : 'border-gray-400')} />
+                <span
+                  className={cx(
+                    'h-5 w-5 shrink-0 rounded-full border-2',
+                    an ? (o.erzeugtMangel ? 'border-fehler bg-fehler' : 'border-ok bg-ok') + ' shadow-[inset_0_0_0_3px_white]' : 'border-gray-400',
+                  )}
+                />
                 <span className="min-w-0">
                   {o.label}
                   {o.erzeugtMangel && an && <span className="block text-xs font-normal">→ Mangel wird am Gerät eingetragen</span>}
@@ -256,4 +307,95 @@ function Eingabe({ item, wert, gesperrt, onAntwort }: { item: ChecklistItem; wer
     default:
       return null
   }
+}
+
+const linkKlasse = 'inline-flex min-h-11 items-center gap-2 rounded-md border border-linie bg-white px-4 font-semibold text-rot-700 hover:bg-flaeche'
+
+/** 2.4: Wetter in Windy öffnen – Einsatzposition, sonst aktuelle Geräteposition, sonst ohne Koordinaten */
+function WindyLink({ einsatz }: { einsatz: Einsatz }) {
+  const pos = einsatz.position
+  const oeffnen = () => {
+    // Fenster sofort öffnen (sonst blockiert der Popup-Blocker nach der Standortabfrage)
+    const w = window.open('about:blank', '_blank')
+    if (!w) return
+    w.opener = null
+    const ziel = (url: string) => {
+      w.location.href = url
+    }
+    if (!('geolocation' in navigator)) return ziel(windyUrl())
+    navigator.geolocation.getCurrentPosition(
+      (p) => ziel(windyUrl({ lat: p.coords.latitude, lng: p.coords.longitude })),
+      () => ziel(windyUrl()),
+      { timeout: 8000, maximumAge: 300000 },
+    )
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
+      {pos ? (
+        <a href={windyUrl(pos)} target="_blank" rel="noopener noreferrer" className={linkKlasse}>
+          <CloudSun size={18} /> Wetter in Windy öffnen
+        </a>
+      ) : (
+        <button type="button" onClick={oeffnen} className={linkKlasse}>
+          <CloudSun size={18} /> Wetter in Windy öffnen
+        </button>
+      )}
+      <span className="text-xs text-gray-600">{pos ? 'für die Einsatzposition' : 'für den aktuellen Standort'}</span>
+    </div>
+  )
+}
+
+/** 2.13: Hilfskräfte kommen aus den Einsatzdaten (Luftraumbeobachter / Hilfskräfte) */
+function Hilfskraefte({ einsatz }: { einsatz: Einsatz }) {
+  const namen = (einsatz.rollen.luftraumbeobachter ?? []).map(rolleName).filter(Boolean)
+  return (
+    <div className="mt-1 pl-9 text-sm">
+      {namen.length > 0 ? (
+        <p>
+          <span className="text-gray-600">Laut Einsatzdaten: </span>
+          <b>{namen.join(', ')}</b>{' '}
+          <Link to={{ search: '?schritt=1' }} onClick={() => window.scrollTo({ top: 0 })} className="font-semibold text-rot-700 underline">
+            ändern
+          </Link>
+        </p>
+      ) : (
+        <p>
+          <span className="text-gray-600">keine eingetragen – </span>
+          <Link to={{ search: '?schritt=1' }} onClick={() => window.scrollTo({ top: 0 })} className="font-semibold text-rot-700 underline">
+            in den Einsatzdaten ergänzen
+          </Link>
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** 2.7: Funkgeräte – Feld 1 immer, Feld 2/3 auf Wunsch; Vorschläge aus früheren Einsätzen der Organisation */
+function FunkFelder({ item, ...ctx }: Ctx & { item: ChecklistItem }) {
+  const listId = useId()
+  const orgId = ctx.einsatz.orgId
+  const vorschlaege = useLiveQuery(async () => funkgeraeteVorschlaege(await db.einsaetze.where('orgId').equals(orgId).toArray()), [orgId]) ?? []
+  const unter = item.unterpunkte ?? []
+  const belegt = unter.reduce((n, u, i) => (FUNK_FELDER.includes(u.id) && ctx.einsatz.antworten[u.id] !== undefined ? i + 1 : n), 0)
+  const [anzahl, setAnzahl] = useState(1)
+  const sichtbar = Math.max(1, anzahl, belegt)
+  return (
+    <>
+      <datalist id={listId}>
+        {vorschlaege.map((v) => (
+          <option key={v} value={v} />
+        ))}
+      </datalist>
+      {unter.slice(0, sichtbar).map((u) => (
+        <ItemFeld key={u.id} item={u} unter datalist={listId} {...ctx} />
+      ))}
+      {sichtbar < unter.length && !ctx.gesperrt && (
+        <div>
+          <Button variant="ghost" size="sm" icon={<Plus size={16} />} onClick={() => setAnzahl(sichtbar + 1)}>
+            weiteres Funkgerät
+          </Button>
+        </div>
+      )}
+    </>
+  )
 }

@@ -238,7 +238,9 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
             </>
           )}
           {aktiv === 6 && <EinsatzendeSchritt einsatz={einsatz} gesperrt={gesperrt} />}
-          {aktiv === 8 && <AbschlussSchritt einsatz={einsatz} nurAnsicht={!rechte.bearbeiten} darfNachtrag={rechte.nachtrag} />}
+          {aktiv === 8 && (
+            <AbschlussSchritt einsatz={einsatz} piloten={ctx.piloten} geraete={ctx.geraete} nurAnsicht={!rechte.bearbeiten} darfNachtrag={rechte.nachtrag} />
+          )}
 
           <div className="flex justify-between gap-2">
             {aktiv > 1 ? (

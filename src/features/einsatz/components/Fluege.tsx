@@ -2,12 +2,12 @@ import { PlaneLanding, PlaneTakeoff, Pencil, ShieldAlert, Trash2 } from 'lucide-
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Einsatz, Flug, Geraet, Pilot } from '../../../db/types'
-import { Badge, Button, Card, Checkbox, EmptyState, Modal, Select, TextInput } from '../../../components/ui'
+import { Badge, Button, Card, Checkbox, EmptyState, Field, Modal, Select, TextInput } from '../../../components/ui'
 import { jetzt, neueId } from '../../../db/db'
 import { dauerMinuten } from '../../../lib/calc'
 import { fmtZeit, fromLocalInput, pilotName, toLocalInput } from '../../../lib/format'
 import type { FlugFreigabe } from '../logic/checkliste'
-import { akkuNummer, formatLaufzeit, laufenderFlug, naechsteFlugNr, parseZahl } from '../logic/einsatz'
+import { akkuNummer, einsatzPiloten, formatLaufzeit, laufenderFlug, naechsteFlugNr, parseZahl, vorschlagPilotId } from '../logic/einsatz'
 import { aendereEinsatz } from '../data'
 import { UebersteuernModal, UebersteuerungenListe } from './Uebersteuern'
 
@@ -128,7 +128,7 @@ function LaufenderFlug({ flug, einsatz, piloten, geraete, onLanden }: { flug: Fl
 }
 
 function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], f?: Flug) {
-  const vorPilot = f?.pilotId ?? einsatz.rollen.pilot?.pilotId ?? ''
+  const vorPilot = f?.pilotId ?? vorschlagPilotId(einsatz)
   const letzter = [...einsatz.fluege].sort((a, b) => b.nr - a.nr)[0]
   const vorGeraet = f?.geraetId ?? letzter?.geraetId ?? geraete[0]?.id ?? ''
   const [pilotId, setPilotId] = useState(vorPilot)
@@ -136,16 +136,45 @@ function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], 
   const [akkuId, setAkkuId] = useState(f?.akkuId ?? '')
   const geraet = geraete.find((g) => g.id === geraetId)
   const akkus = (geraet?.akkus ?? []).filter((a) => a.art === 'drohne' && (a.status !== 'ausgemustert' || a.id === akkuId))
-  const pilotOptionen = piloten.filter((p) => p.aktiv || p.id === pilotId).map((p) => ({ value: p.id, label: pilotName(p) }))
+  // Einsatzpiloten (Pilot + weitere Piloten) zuerst, danach übrige aktive Piloten der Organisation
+  const imEinsatz = einsatzPiloten(einsatz)
+  const einsatzIds = imEinsatz.map((r) => r.pilotId).filter((x): x is string => !!x)
+  const einsatzOptionen = einsatzIds.map((id) => ({ value: id, label: pilotName(piloten.find((p) => p.id === id)) || imEinsatz.find((r) => r.pilotId === id)?.name || id }))
+  const weitere = piloten.filter((p) => (p.aktiv || p.id === pilotId) && !einsatzIds.includes(p.id)).map((p) => ({ value: p.id, label: pilotName(p) }))
+  const extern = einsatz.rollen.pilot && !einsatz.rollen.pilot.pilotId ? einsatz.rollen.pilot.name : ''
   const felder = (
     <>
-      <Select
-        label="Pilot"
-        value={pilotId}
-        onChange={(e) => setPilotId(e.target.value)}
-        options={pilotOptionen}
-        placeholder={einsatz.rollen.pilot && !einsatz.rollen.pilot.pilotId ? `${einsatz.rollen.pilot.name} (extern)` : '– wählen –'}
-      />
+      <Field label="Pilot" hint={einsatzIds.length > 1 ? 'Piloten laut Einsatzdaten – weitere Piloten in Schritt 1 ergänzen' : undefined}>
+        {(id) => (
+          <select id={id} className="input" value={pilotId} onChange={(e) => setPilotId(e.target.value)}>
+            <option value="">{extern ? `${extern} (extern)` : '– wählen –'}</option>
+            {einsatzOptionen.length > 0 && weitere.length > 0 ? (
+              <>
+                <optgroup label="Piloten dieses Einsatzes">
+                  {einsatzOptionen.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Weitere Piloten der Organisation">
+                  {weitere.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </optgroup>
+              </>
+            ) : (
+              [...einsatzOptionen, ...weitere].map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))
+            )}
+          </select>
+        )}
+      </Field>
       <Select
         label="Fluggerät"
         value={geraetId}
@@ -201,6 +230,13 @@ function FlugStartModal({ einsatz, piloten, geraete, onClose }: { einsatz: Einsa
                   zwischencheck: weitererFlug ? zwischencheck : false,
                 })
                 e.status = 'laufend'
+                // Pilot, der noch nicht in den Einsatzdaten steht, als weiteren Piloten übernehmen
+                const p = piloten.find((x) => x.id === form.pilotId)
+                if (p && !einsatzPiloten(e).some((r) => r.pilotId === p.id)) {
+                  const rolle = { pilotId: p.id, name: pilotName(p) }
+                  if (!e.rollen.pilot) e.rollen.pilot = rolle
+                  else e.rollen.weiterePiloten = [...(e.rollen.weiterePiloten ?? []), rolle]
+                }
               })
               onClose()
             }}

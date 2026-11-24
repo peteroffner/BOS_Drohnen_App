@@ -1,8 +1,8 @@
-import { MessageSquarePlus, TriangleAlert } from 'lucide-react'
+import { Send, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Einsatz, Ereignis } from '../../../db/types'
-import { Badge, Button, Card, Segmented, TextInput } from '../../../components/ui'
+import { Badge, Button, Card, Segmented, TextArea, TextInput } from '../../../components/ui'
 import { jetzt, neueId } from '../../../db/db'
 import { fmtDatumZeit, fmtZeit } from '../../../lib/format'
 import { aendereEinsatz } from '../data'
@@ -17,14 +17,21 @@ export function EreignisLog({ einsatz, gesperrt }: { einsatz: Einsatz; gesperrt:
   const [bezug, setBezug] = useState('')
   const liste = sortierteEreignisse(einsatz)
 
+  const [sendet, setSendet] = useState(false)
+
   const hinzufuegen = async () => {
-    if (!text.trim()) return
+    if (!text.trim() || sendet) return
     const ev: Ereignis = { id: neueId(), zeit: jetzt(), text: text.trim(), typ, bezug: bezug.trim() || undefined }
-    await aendereEinsatz(einsatz.id, (e) => {
-      e.ereignisse.push(ev)
-    })
-    setText('')
-    setBezug('')
+    setSendet(true)
+    try {
+      await aendereEinsatz(einsatz.id, (e) => {
+        e.ereignisse.push(ev)
+      })
+      setText('')
+      setBezug('')
+    } finally {
+      setSendet(false)
+    }
   }
 
   return (
@@ -55,7 +62,7 @@ export function EreignisLog({ einsatz, gesperrt }: { einsatz: Einsatz; gesperrt:
                   <Badge color={ev.typ === 'notfall' ? 'rot' : ev.typ === 'meldung' ? 'gelb' : 'grau'}>{EREIGNIS_TYP_LABEL[ev.typ]}</Badge>
                   {ev.bezug && <Badge>Bezug {ev.bezug}</Badge>}
                 </span>
-                {ev.text}
+                <span className="whitespace-pre-wrap">{ev.text}</span>
               </div>
             </li>
           ))}
@@ -63,14 +70,17 @@ export function EreignisLog({ einsatz, gesperrt }: { einsatz: Einsatz; gesperrt:
       )}
 
       {!gesperrt && (
-        <form
-          className="flex flex-col gap-3 border-t border-linie pt-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void hinzufuegen()
-          }}
-        >
-          <TextInput label="Neuer Eintrag" value={text} onChange={(e) => setText(e.target.value)} placeholder="Was ist passiert?" />
+        // Kein <form>: Abschicken nur über „Senden“ (Enter = Zeilenumbruch bzw. kein Absenden im Bezug-Feld)
+        <div className="flex flex-col gap-3 border-t border-linie pt-3">
+          <TextArea
+            label="Neuer Eintrag"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Was ist passiert?"
+            rows={3}
+            enterKeyHint="enter"
+            className="[&_textarea]:resize-y"
+          />
           <div className="flex flex-wrap items-end gap-3">
             <Segmented
               value={typ}
@@ -83,8 +93,8 @@ export function EreignisLog({ einsatz, gesperrt }: { einsatz: Einsatz; gesperrt:
             <TextInput className="w-32" label="Bezug lfd. Nr." value={bezug} onChange={(e) => setBezug(e.target.value)} placeholder="z. B. 17" />
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" icon={<MessageSquarePlus size={18} />} disabled={!text.trim()}>
-              Eintragen
+            <Button size="lg" className="w-full sm:w-auto" icon={<Send size={20} />} disabled={!text.trim() || sendet} onClick={() => void hinzufuegen()}>
+              Senden
             </Button>
             <Button
               variant="secondary"
@@ -96,7 +106,7 @@ export function EreignisLog({ einsatz, gesperrt }: { einsatz: Einsatz; gesperrt:
               Informationsweitergabe an EL über …
             </Button>
           </div>
-        </form>
+        </div>
       )}
     </Card>
   )

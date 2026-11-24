@@ -6,6 +6,7 @@ import { setzeErfassungAktiv } from './erfassung'
 import {
   __test,
   ausstehendeAenderungen,
+  gleicherInhalt,
   konfiguriereSync,
   lokaleDatenLoeschen,
   lokaleDatenUebernehmen,
@@ -473,6 +474,47 @@ describe('Pull', () => {
     expect(Date.parse(abruf.gte!)).toBeGreaterThan(Date.parse(cursor) - 60_000)
     const neuerCursor = (await db.einstellungen.get('sync:cursor:geraete'))!.value as string
     expect(neuerCursor > cursor).toBe(true)
+  })
+
+  it('schreibt unveränderte Datensätze nicht erneut (keine unnötigen Live-Query-Auslöser)', async () => {
+    server.setze('piloten', { ...pilot('p1') })
+    server.setze('geraete', { ...geraet('g1') })
+    await __test.pull(ORG)
+    let schreibvorgaenge = 0
+    const zaehle = () => void schreibvorgaenge++
+    db.piloten.hook('updating', zaehle)
+    db.piloten.hook('creating', zaehle)
+    db.geraete.hook('updating', zaehle)
+    db.geraete.hook('deleting', zaehle)
+    try {
+      // Überlappung: der Server liefert dieselben Zeilen erneut – auch mit anderer Schlüsselreihenfolge (jsonb)
+      const z = server.tab('piloten').get('p1')!
+      z.data = Object.fromEntries(Object.entries(z.data).reverse())
+      await __test.pull(ORG)
+      expect(schreibvorgaenge).toBe(0)
+      // echte Änderung wird geschrieben
+      server.setze('piloten', { ...pilot('p1', 'Neu') })
+      await __test.pull(ORG)
+      expect(schreibvorgaenge).toBe(1)
+      expect((await db.piloten.get('p1'))!.nachname).toBe('Neu')
+      // Grabstein für lokal nicht (mehr) vorhandenen Datensatz: kein Löschvorgang
+      server.setze('geraete', { ...geraet('g-weg') }, true)
+      await __test.pull(ORG)
+      expect(schreibvorgaenge).toBe(1)
+    } finally {
+      db.piloten.hook('updating').unsubscribe(zaehle)
+      db.piloten.hook('creating').unsubscribe(zaehle)
+      db.geraete.hook('updating').unsubscribe(zaehle)
+      db.geraete.hook('deleting').unsubscribe(zaehle)
+    }
+  })
+
+  it('gleicherInhalt: Schlüsselreihenfolge egal, undefined = fehlt', () => {
+    expect(gleicherInhalt({ a: 1, b: [1, { c: 2 }] }, { b: [1, { c: 2 }], a: 1 })).toBe(true)
+    expect(gleicherInhalt({ a: 1, x: undefined }, { a: 1 })).toBe(true)
+    expect(gleicherInhalt({ a: 1 }, { a: 2 })).toBe(false)
+    expect(gleicherInhalt({ a: [1, 2] }, { a: [2, 1] })).toBe(false)
+    expect(gleicherInhalt({ a: {} }, { a: [] })).toBe(false)
   })
 
   it('Organisationswechsel setzt den Cursor zurück (Vollabzug)', async () => {

@@ -20,7 +20,7 @@ const check = (id: string, label: string, pflicht = true, extra: Partial<Checkli
 export const CHECKLISTE_V9: ChecklistVorlage = {
   id: 'bfv-checkliste-v9',
   name: 'Checkliste Drohnenflug',
-  version: 'v9 (08.03.2023)',
+  version: 'v9 (08.03.2023) · angepasst 11/2026',
   quelle: 'Projektgruppe „Einsatz-Drohnen“ | BOS Drohnenausbildung',
   sektionen: [
     {
@@ -51,21 +51,28 @@ export const CHECKLISTE_V9: ChecklistVorlage = {
         {
           id: 'v7_kommunikation',
           nr: '7',
-          label: 'Kommunikation sicherstellen (Tetra-Funkgeräte)',
+          label: 'Kommunikation sicherstellen (Funkgeräte)',
           typ: 'check',
-          hinweis: 'Digital mit ISSI-Nr.',
+          hinweis: 'Name des Funkgeräts, z. B. „BUS FFWM“',
+          // IDs v7_tetra1..3 bleiben (frühere Antworten = ISSI-Nr.)
           unterpunkte: [
-            { id: 'v7_tetra1', label: 'Tetra-Funkgerät 1 (ISSI)', typ: 'text' },
-            { id: 'v7_tetra2', label: 'Tetra-Funkgerät 2 (ISSI)', typ: 'text' },
-            { id: 'v7_tetra3', label: 'Tetra-Funkgerät 3 (ISSI)', typ: 'text' },
+            { id: 'v7_tetra1', label: 'Funkgerät 1', typ: 'text' },
+            { id: 'v7_tetra2', label: 'Funkgerät 2', typ: 'text' },
+            { id: 'v7_tetra3', label: 'Funkgerät 3', typ: 'text' },
           ],
         },
         {
-          id: 'v8_flugeinsatzstellen',
+          // ersetzt das frühere Freitext-Item „v8_flugeinsatzstellen“ (alte Antworten bleiben gespeichert)
+          id: 'v8_stellen',
           nr: '8',
           label: 'Flugeinsatzstellen informieren',
-          typ: 'text',
-          hinweis: 'z. B. Leitstelle, Polizeihubschrauber, Notarzthubschrauber, Tower',
+          typ: 'mehrfach',
+          optionen: [
+            { id: 'einsatzleitung', label: 'Einsatzleitung' },
+            { id: 'bel_flugdienst', label: 'Bereichseinsatzleitung Flugdienst' },
+            { id: 'luftfahrzeug', label: 'Direkte Absprache mit Luftfahrzeug' },
+          ],
+          unterpunkte: [{ id: 'v8_sonstige', label: 'Sonstige', typ: 'text', hinweis: 'z. B. Polizeihubschrauber, Tower' }],
         },
         {
           id: 'v8b_dronespace',
@@ -107,7 +114,7 @@ export const CHECKLISTE_V9: ChecklistVorlage = {
         {
           id: 'v11_flugplatz',
           nr: '11',
-          label: 'Flugplatz ohne Sicherheitszone näher als 2,5 km',
+          label: 'Flugplatz im Umkreis von 2,5 km?',
           typ: 'auswahl',
           pflicht: true,
           optionen: [
@@ -136,14 +143,12 @@ export const CHECKLISTE_V9: ChecklistVorlage = {
             { id: '30x30', label: '30 × 30 Meter' },
           ],
         },
-        check('v13_hilfskraefte', 'Hilfskräfte vorhanden und unterwiesen', false, {
-          nr: '13',
-          unterpunkte: [{ id: 'v13_namen', label: 'Namen der Hilfskräfte', typ: 'text' }],
-        }),
+        // Namen kommen aus den Einsatzdaten (rollen.luftraumbeobachter); früheres Freitextfeld „v13_namen“ entfällt
+        check('v13_hilfskraefte', 'Hilfskräfte vorhanden und unterwiesen', false, { nr: '13' }),
         {
           id: 'v14_hindernis',
           nr: '14',
-          label: 'Höchstes Hindernis',
+          label: 'Höchstes Hindernis im Sichtbereich der Drohne',
           typ: 'zahl',
           einheit: 'm',
           pflicht: true,
@@ -173,7 +178,14 @@ export const CHECKLISTE_V9: ChecklistVorlage = {
             check('vf16_rth_position', 'RTH-Position (Landekoordinaten) geprüft'),
             check('vf16_rth_hoehe', 'RTH-Höhe mindestens 10 Meter über höchstem Hindernis'),
             { id: 'vf16_gps', label: 'GPS-Stärke, Anzahl Satelliten', typ: 'zahl', pflicht: true },
-            { id: 'vf16_geofencing', label: 'Geofencing eingestellt auf', typ: 'zahl', einheit: 'm', pflicht: true },
+            {
+              id: 'vf16_geofencing',
+              label: 'Geofencing – Entfernung zum UAV',
+              typ: 'zahl',
+              einheit: 'm',
+              pflicht: true,
+              hinweis: 'z. B. bei DJI M4TD und guter Sicht ca. 300 m',
+            },
             { id: 'vf16_hoehenlimit', label: 'Höhenlimit eingestellt auf', typ: 'zahl', einheit: 'm', pflicht: true },
             check('vf16_akku30', 'Akkuwarnung auf 30 % eingestellt'),
             check('vf16_akku20', 'Akkuwarnung 20 % auf RTH eingestellt'),
@@ -283,6 +295,7 @@ export const CHECKLISTE_V9: ChecklistVorlage = {
           unterpunkte: [
             check('n22_akku', 'Akku-Check (Sichtkontrolle auf Beschädigung)'),
             check('n22_speicherkarte', 'Speicherkarte (leeren?)', false),
+            check('n22_laden', 'Akkus müssen geladen werden / zum Laden gegeben', false),
           ],
         },
         {
