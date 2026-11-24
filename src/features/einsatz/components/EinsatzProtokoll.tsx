@@ -166,7 +166,7 @@ export function EinsatzProtokoll({
       </Abschnitt>
 
       <Abschnitt titel="Einsatzende">
-        <Tabelle zeilen={EINSATZENDE_ZEILEN.map((z) => [z.label, fmtDatumZeit(e.einsatzende[z.key])])} />
+        <Tabelle zeilen={EINSATZENDE_ZEILEN.map((z) => [z.label, fmtDatumZeit(e.einsatzende[z.key] as string | undefined)])} />
       </Abschnitt>
 
       <Abschnitt titel="Abschluss">

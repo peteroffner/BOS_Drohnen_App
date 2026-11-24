@@ -28,6 +28,7 @@ export const RECHTSGRUNDLAGE_LABEL: Record<Rechtsgrundlage, string> = {
   bescheid: 'Bescheid Austro Control',
   open: 'OPEN',
   specific_bos: 'SPECIFIC BOS',
+  bos_flug: 'BOS-Flug',
 }
 export const FLUGARTEN: Flugart[] = ['VLOS', 'EVLOS', 'BVLOS']
 export const OPEN_UNTERKATEGORIEN: OpenUnterkategorie[] = ['A1', 'A2', 'A3']

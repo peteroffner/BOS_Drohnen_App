@@ -55,7 +55,7 @@ export function formatStunden(minuten: number): string {
 export type AbstandsModus = 'formular' | 'A1' | 'A2' | 'A3' | 'open_offen'
 
 export function abstandsModus(
-  rechtsgrundlage?: 'bescheid' | 'open' | 'specific_bos',
+  rechtsgrundlage?: 'bescheid' | 'open' | 'specific_bos' | 'bos_flug',
   openUnterkategorie?: 'A1' | 'A2' | 'A3',
 ): AbstandsModus {
   if (rechtsgrundlage !== 'open') return 'formular'

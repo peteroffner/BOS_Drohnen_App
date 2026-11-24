@@ -31,7 +31,7 @@ export function EinsatzendeSchritt({ einsatz, gesperrt }: { einsatz: Einsatz; ge
                 type="datetime-local"
                 aria-label={`${z.label} – Zeit`}
                 className="input max-w-xs"
-                value={toLocalInput(einsatz.einsatzende[z.key])}
+                value={toLocalInput(einsatz.einsatzende[z.key] as string | undefined)}
                 disabled={gesperrt}
                 onChange={(e) => void setze(z.key, fromLocalInput(e.target.value))}
               />

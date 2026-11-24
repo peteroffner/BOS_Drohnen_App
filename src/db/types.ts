@@ -122,6 +122,8 @@ export interface Geraet {
   klasse?: string // C0…C6 / Bestandsgerät
   verantwortlicher?: string
   status: GeraetStatus
+  /** Standardgerät: wird bei neuen Einsätzen automatisch ausgewählt */
+  standard?: boolean
   akkus: Akku[]
   /** Zubehör mit Inventarnummern (Fernsteuerung, Bildschirm, Ladegerät, Koffer …) */
   zubehoer?: Zubehoer[]
@@ -228,7 +230,8 @@ export interface Mangel {
 
 export type EinsatzArt = 'einsatz' | 'training' | 'checkflug'
 export type Flugart = 'VLOS' | 'EVLOS' | 'BVLOS'
-export type Rechtsgrundlage = 'bescheid' | 'open' | 'specific_bos'
+/** bos_flug: Flug als Behörden-/BOS-Einsatz (Abstände wie Checkliste v9) */
+export type Rechtsgrundlage = 'bescheid' | 'open' | 'specific_bos' | 'bos_flug'
 export type OpenUnterkategorie = 'A1' | 'A2' | 'A3'
 export type EinsatzStatus = 'vorbereitung' | 'laufend' | 'nachbereitung' | 'abgeschlossen'
 
@@ -236,6 +239,14 @@ export interface Rolle {
   /** Verweis auf Pilot (optional), sonst Freitext */
   pilotId?: ID
   name: string
+}
+
+export interface Unterschrift {
+  rolle: 'pilot' | 'gruppenkommandant'
+  pilotId?: ID
+  name: string
+  dataUrl: string
+  zeit: ISODate
 }
 
 export interface Ereignis {
@@ -293,7 +304,11 @@ export interface Einsatz {
     gesamtEinsatzleiter?: Rolle
     teamleiter?: Rolle
     abschnittsleiter?: Rolle
+    /** verantwortlicher (erster) Pilot */
     pilot?: Rolle
+    /** weitere Piloten, die in diesem Einsatz fliegen (können jederzeit ergänzt werden) */
+    weiterePiloten?: Rolle[]
+    /** Luftraumbeobachter / Helfer (= Hilfskräfte, Checkliste Punkt 13) */
     luftraumbeobachter?: Rolle[]
   }
   /** Version der verwendeten Checklisten-Vorlage, z. B. "bfv-checkliste-v9" */
@@ -306,16 +321,30 @@ export interface Einsatz {
   ereignisse: Ereignis[]
   fluege: Flug[]
   einsatzende: {
+    /** Abmeldung beim Einsatzleiter / bei der Einsatzleitung */
     einsatzleiter?: ISODate
+    /** optional: Abmeldung bei Luftfahrzeugen / Bereichseinsatzleitung Flugdienst */
+    flugdienstAktiv?: boolean
+    flugdienst?: ISODate
+    /** Eingerückt / einsatzbereit an BAZ (Bezirksalarmzentrale) gemeldet */
+    baz?: ISODate
+    /** @deprecated alte Struktur (bis 11/2026) – nur noch Anzeige */
     leitstelle?: ISODate
+    /** @deprecated alte Struktur – nur noch Anzeige */
     tower?: ISODate
+    /** @deprecated alte Struktur – nur noch Anzeige */
     andereLfz?: ISODate
   }
   unfall: boolean
   unfallMeldungDatum?: ISODate
   unfallMeldungAn?: string
   anmerkungen?: string
+  /** @deprecated alte Einzel-Unterschrift (bis 11/2026) – nur noch Anzeige; neu: `unterschriften` */
   unterschrift?: { name: string; dataUrl: string; zeit: ISODate }
+  /** Unterschriften beim Abschluss: jeder Pilot des Einsatzes + Gruppenkommandant */
+  unterschriften?: Unterschrift[]
+  /** Bestätigung beim Abschluss */
+  abschlussBestaetigung?: { geraetEinsatzbereit: boolean; geraetInStationierung: boolean }
   abgeschlossenAm?: ISODate
   /** Nachträge nach Abschluss (unveränderliches Protokoll) */
   nachtraege?: { zeit: ISODate; autor: string; text: string }[]
