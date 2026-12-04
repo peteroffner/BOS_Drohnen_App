@@ -331,6 +331,19 @@ reset role;
 delete from auth.users where id = tests.uid('b1');
 select tests.ok(not exists (select 1 from public.mitglieder where org_id = :'org_b'), 'Löschen des Benutzerkontos entfernt Mitgliedschaft');
 
+-- Endgültiges Löschen abgeschlossener Einsätze: nur Administrator
+-- (Rollen in diesem Abschnitt: tl ist inzwischen admin, a1 ebenfalls – p1 ist Pilot)
+select tests.als('p1');
+do $$ begin
+  begin
+    update public.einsaetze set deleted = true where id = '20000000-0000-4000-8000-000000000002';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select tests.als('a1');
+select tests.ok((select not deleted from public.einsaetze where id = '20000000-0000-4000-8000-000000000002'), 'nicht-Admin kann abgeschlossenen Einsatz nicht löschen');
+select tests.ok(tests.zeilen($$update public.einsaetze set deleted = true where id = '20000000-0000-4000-8000-000000000002'$$) = 1, 'admin löscht abgeschlossenen Einsatz (Grabstein)');
+
 -- =========================================================================
 -- 11. Realtime / RLS aktiv
 -- =========================================================================

@@ -8,7 +8,7 @@ export type Rolle = 'admin' | 'teamleiter' | 'pilot' | 'leser'
 
 export const ROLLEN: { value: Rolle; label: string; beschreibung: string }[] = [
   { value: 'admin', label: 'Administrator', beschreibung: 'Alles, inkl. Benutzer, Freigaben und Einstellungen' },
-  { value: 'teamleiter', label: 'Drohnen-Teamleiter', beschreibung: 'Alle Einsätze, Piloten-Stammdaten, Geräte, Wartung' },
+  { value: 'teamleiter', label: 'Sachbearbeiter Drohne', beschreibung: 'Alle Einsätze, Piloten-Stammdaten, Geräte, Wartung' },
   { value: 'pilot', label: 'Pilot', beschreibung: 'Einsätze anlegen und eigene Einsätze durchführen, eigene Stammdaten' },
   { value: 'leser', label: 'Nur lesen', beschreibung: 'Einsicht und Auswertung (z. B. Bezirk), keine Änderungen' },
 ]
@@ -18,6 +18,7 @@ export type Aktion =
   | 'einsatz.alle_bearbeiten' // fremde, nicht abgeschlossene Einsätze bearbeiten/löschen
   | 'einsatz.eigene_bearbeiten' // selbst angelegt oder als Pilot eingetragen
   | 'einsatz.nachtrag'
+  | 'einsatz.endgueltig_loeschen' // auch abgeschlossene Einsätze löschen (Flugstunden/Akkuzyklen entfallen)
   | 'pilot.verwalten' // Piloten anlegen/bearbeiten/deaktivieren, Qualifikationen
   | 'pilot.eigene_stammdaten' // eigenen Piloten-Datensatz (ohne Freigabe/aktiv)
   | 'freigabe.erteilen'
@@ -37,6 +38,7 @@ const MATRIX: Record<Aktion, Rolle[]> = {
   'einsatz.alle_bearbeiten': ['admin', 'teamleiter'],
   'einsatz.eigene_bearbeiten': ['admin', 'teamleiter', 'pilot'],
   'einsatz.nachtrag': ['admin', 'teamleiter', 'pilot'],
+  'einsatz.endgueltig_loeschen': ['admin'],
   'pilot.verwalten': ['admin', 'teamleiter'],
   'pilot.eigene_stammdaten': ['admin', 'teamleiter', 'pilot'],
   'freigabe.erteilen': ['admin'],

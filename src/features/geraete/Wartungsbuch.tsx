@@ -133,7 +133,7 @@ export function Wartungsbuch({ geraet, wartungen, maengel }: { geraet: Geraet; w
         </table>
       </div>
       <p className="mt-2 text-xs text-gray-600">
-        {darfPruefen ? 'Monat antippen, um die Prüfung zu erfassen oder zu bearbeiten. Je Monat gibt es genau eine Prüfung.' : 'Prüfungen erfassen nur Administratoren und Teamleiter – nur Ansicht.'}
+        {darfPruefen ? 'Monat antippen, um die Prüfung zu erfassen oder zu bearbeiten. Je Monat gibt es genau eine Prüfung.' : 'Prüfungen erfassen nur Administratoren und Sachbearbeiter Drohne – nur Ansicht.'}
       </p>
 
       {formular && (

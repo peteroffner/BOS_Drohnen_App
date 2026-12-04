@@ -64,13 +64,14 @@ export function istEigenerEinsatz(
   if (e.erstelltVon && e.erstelltVon === m.userId) return true
   if (!m.pilotId) return false
   if (e.rollen?.pilot?.pilotId === m.pilotId) return true
+  if ((e.rollen?.weiterePiloten ?? []).some((r) => r.pilotId === m.pilotId)) return true
   return (e.fluege ?? []).some((f) => f.pilotId === m.pilotId)
 }
 
 export interface EinsatzRechte {
   /** Daten, Checklisten, Flüge ändern (nur nicht abgeschlossene Einsätze) */
   bearbeiten: boolean
-  /** Einsatz löschen (nur nicht abgeschlossene Einsätze) */
+  /** Einsatz löschen (nicht abgeschlossen: wer bearbeiten darf; abgeschlossen: nur Administrator) */
   loeschen: boolean
   /** Nachtrag zu einem abgeschlossenen Einsatz */
   nachtrag: boolean
@@ -81,7 +82,7 @@ export function einsatzRechte(rolle: Rolle | null | undefined, eigen: boolean, a
   const darfAendern = darfEinsatzBearbeiten(rolle, eigen)
   return {
     bearbeiten: !abgeschlossen && darfAendern,
-    loeschen: !abgeschlossen && darfAendern,
+    loeschen: (!abgeschlossen && darfAendern) || darf(rolle, 'einsatz.endgueltig_loeschen'),
     nachtrag: abgeschlossen && darf(rolle, 'einsatz.nachtrag') && darfAendern,
   }
 }

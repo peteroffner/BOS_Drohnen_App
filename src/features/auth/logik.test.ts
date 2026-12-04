@@ -23,7 +23,16 @@ describe('istEigenerEinsatz', () => {
 describe('einsatzRechte', () => {
   it('lokal (keine Rolle): alles außer Bearbeiten abgeschlossener Einsätze', () => {
     expect(einsatzRechte(null, false, false)).toEqual({ bearbeiten: true, loeschen: true, nachtrag: false })
-    expect(einsatzRechte(null, false, true)).toEqual({ bearbeiten: false, loeschen: false, nachtrag: true })
+    expect(einsatzRechte(null, false, true)).toEqual({ bearbeiten: false, loeschen: true, nachtrag: true })
+  })
+  it('abgeschlossene Einsätze endgültig löschen: nur Administrator', () => {
+    expect(einsatzRechte('admin', false, true).loeschen).toBe(true)
+    expect(einsatzRechte('teamleiter', false, true).loeschen).toBe(false)
+    expect(einsatzRechte('pilot', true, true).loeschen).toBe(false)
+  })
+  it('weiterer Pilot zählt als eigen', () => {
+    const e = { rollen: { weiterePiloten: [{ pilotId: 'p1', name: 'X' }] }, fluege: [] }
+    expect(istEigenerEinsatz(e, { userId: 'u9', pilotId: 'p1' })).toBe(true)
   })
   it('Teamleiter darf fremde Einsätze', () => {
     expect(einsatzRechte('teamleiter', false, false).bearbeiten).toBe(true)

@@ -74,14 +74,20 @@ export async function gleicheMaengelAb(id: string) {
   })
 }
 
-/** Einsatz löschen (nur solange nicht abgeschlossen) – inkl. offener Nachkontroll-Mängel. */
-export async function loescheEinsatz(id: string) {
+/**
+ * Einsatz löschen – inkl. offener Nachkontroll-Mängel, optional aller zugehörigen Mängel.
+ * Abgeschlossene Einsätze nur mit `endgueltig` (Recht 'einsatz.endgueltig_loeschen', Server prüft
+ * zusätzlich die Rolle Administrator). Flugstunden von Piloten/Geräten und Akkuzyklen werden aus
+ * den Einsätzen berechnet und entfallen damit automatisch.
+ */
+export async function loescheEinsatz(id: string, opt: { endgueltig?: boolean; alleMaengel?: boolean } = {}) {
   await db.transaction('rw', db.einsaetze, db.maengel, async () => {
     const e = await db.einsaetze.get(id)
     if (!e) return
-    if (e.status === 'abgeschlossen') throw new EinsatzGesperrtError()
+    if (e.status === 'abgeschlossen' && !opt.endgueltig) throw new EinsatzGesperrtError()
     const ms = await db.maengel.where('einsatzId').equals(id).toArray()
-    await db.maengel.bulkDelete(ms.filter((m) => !m.behobenAm && m.quelle === 'nachkontrolle').map((m) => m.id))
+    const weg = opt.alleMaengel ? ms : ms.filter((m) => !m.behobenAm && m.quelle === 'nachkontrolle')
+    await db.maengel.bulkDelete(weg.map((m) => m.id))
     await db.einsaetze.delete(id)
   })
 }

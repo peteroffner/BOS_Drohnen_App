@@ -4,7 +4,9 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { db, jetzt } from '../../db/db'
 import type { ChecklistAntwort, ChecklistItem, ChecklistPhase, Einsatz } from '../../db/types'
-import { Badge, Button, Card, EmptyState, Modal, NurAnsichtHinweis } from '../../components/ui'
+import { Badge, Button, Card, Checkbox, EmptyState, Modal, NurAnsichtHinweis } from '../../components/ui'
+import { formatStunden } from '../../lib/calc'
+import { loeschFolgen } from './logic/loeschen'
 import { fmtDatumZeit } from '../../lib/format'
 import { useOrg } from '../../lib/useOrg'
 import { useEinsatzRechte } from '../auth/kontext'
@@ -88,6 +90,8 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
   const nav = useNavigate()
   const [params, setParams] = useSearchParams()
   const [loeschen, setLoeschen] = useState(false)
+  const [alleMaengel, setAlleMaengel] = useState(false)
+  const [bestaetigt, setBestaetigt] = useState(false)
   const [gespeichert, setGespeichert] = useState(false)
   const [pdf, setPdf] = useState<'aus' | 'laeuft' | 'fehler'>('aus')
   const vorlage = VORLAGEN[einsatz.vorlageId]
@@ -173,7 +177,7 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
           </p>
         )}
         {!abgeschlossen && !rechte.bearbeiten && (
-          <NurAnsichtHinweis className="mb-3" text="Keine Berechtigung – nur Ansicht. Diesen Einsatz können nur der Anleger, eingetragene Piloten oder Teamleiter bearbeiten." />
+          <NurAnsichtHinweis className="mb-3" text="Keine Berechtigung – nur Ansicht. Diesen Einsatz können nur der Anleger, eingetragene Piloten, Sachbearbeiter Drohne oder Administratoren bearbeiten." />
         )}
         <SchrittLeiste liste={liste} aktiv={aktiv} onWahl={geheZu} />
         <h2 className="mb-3 mt-4 text-xl font-bold text-dunkel">
@@ -275,8 +279,9 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
             <Button
               variant="danger"
               icon={<Trash2 size={18} />}
+              disabled={abgeschlossen && !bestaetigt}
               onClick={async () => {
-                await loescheEinsatz(einsatz.id)
+                await loescheEinsatz(einsatz.id, { endgueltig: abgeschlossen, alleMaengel })
                 nav('/einsaetze', { replace: true })
               }}
             >
@@ -285,11 +290,74 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
           </>
         }
       >
-        <p>
-          Der Einsatz mit allen Checklisten-Antworten, {einsatz.fluege.length} Flug/Flügen und dem Ereignis-Log wird gelöscht. Dies kann nicht rückgängig gemacht
-          werden.
-        </p>
+        <LoeschInhalt einsatz={einsatz} ctx={ctx} alleMaengel={alleMaengel} setAlleMaengel={setAlleMaengel} bestaetigt={bestaetigt} setBestaetigt={setBestaetigt} />
       </Modal>
     </>
+  )
+}
+
+/** Inhalt des Lösch-Dialogs: was mit dem Einsatz wegfällt */
+function LoeschInhalt({
+  einsatz,
+  ctx,
+  alleMaengel,
+  setAlleMaengel,
+  bestaetigt,
+  setBestaetigt,
+}: {
+  einsatz: Einsatz
+  ctx: Ctx
+  alleMaengel: boolean
+  setAlleMaengel: (v: boolean) => void
+  bestaetigt: boolean
+  setBestaetigt: (v: boolean) => void
+}) {
+  const f = loeschFolgen(einsatz, ctx.geraete, ctx.piloten, ctx.maengel)
+  const abgeschlossen = einsatz.status === 'abgeschlossen'
+  return (
+    <div className="flex flex-col gap-3 text-anthrazit">
+      {abgeschlossen && (
+        <p className="rounded-md border-2 border-fehler bg-fehler-bg p-3 font-semibold text-fehler">
+          Dieser Einsatz ist abgeschlossen und unterschrieben. Löschen entfernt ihn endgültig für alle Benutzer – auch aus Flugbuch, Auswertung und
+          Protokollen.
+        </p>
+      )}
+      <p>Der Einsatz mit allen Checklisten-Antworten, Flügen, Ereignissen und Unterschriften wird gelöscht. Dies kann nicht rückgängig gemacht werden.</p>
+      {f.fluege > 0 ? (
+        <div className="rounded-md border border-linie bg-flaeche p-3 text-sm">
+          <p className="font-semibold">
+            Es entfallen {f.fluege} Flug/Flüge mit {formatStunden(f.minuten)}:
+          </p>
+          <ul className="mt-1 list-disc pl-5">
+            {f.geraete.map((g) => (
+              <li key={'g' + g.name}>
+                Gerät {g.name}: −{formatStunden(g.minuten)} Betriebsstunden
+              </li>
+            ))}
+            {f.akkus.map((a) => (
+              <li key={'a' + a.name}>
+                {a.name}: −{a.zyklen} Zyklus/Zyklen
+              </li>
+            ))}
+            {f.piloten.map((p) => (
+              <li key={'p' + p.name}>
+                Pilot {p.name}: −{formatStunden(p.minuten)} Flugstunden ({p.fluege} Flug/Flüge)
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p className="text-sm text-gray-600">Der Einsatz enthält keine abgeschlossenen Flüge – Flugstunden und Akkuzyklen ändern sich nicht.</p>
+      )}
+      {f.maengel > 0 && (
+        <Checkbox
+          checked={alleMaengel}
+          onChange={setAlleMaengel}
+          label={`Auch alle ${f.maengel} Mängel aus diesem Einsatz löschen`}
+          hint="Sonst werden nur offene Mängel aus der Nachkontrolle eines nicht abgeschlossenen Einsatzes entfernt; echte Schäden bleiben am Gerät bestehen."
+        />
+      )}
+      {abgeschlossen && <Checkbox checked={bestaetigt} onChange={setBestaetigt} label="Ich will diesen abgeschlossenen Einsatz endgültig löschen." />}
+    </div>
   )
 }
