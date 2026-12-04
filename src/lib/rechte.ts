@@ -25,6 +25,9 @@ export type Aktion =
   | 'geraet.verwalten' // Geräte, Akkus, Zubehör/Inventar
   | 'geraet.verleihen' // Verleih an andere Organisationen (Ausgabe/Rückgabe)
   | 'verleih.loeschen' // Verleih-Eintrag löschen (z. B. Fehleingabe)
+  | 'reservierung.beantragen' // Gerät reservieren (Antrag stellen, eigene stornieren)
+  | 'reservierung.entscheiden' // Anträge genehmigen/ablehnen, alle stornieren
+  | 'reservierung.ausgeben' // aus einer genehmigten Reservierung die Ausgabe starten
   | 'wartung.durchfuehren'
   | 'mangel.anlegen'
   | 'mangel.beheben'
@@ -45,6 +48,9 @@ const MATRIX: Record<Aktion, Rolle[]> = {
   'geraet.verwalten': ['admin', 'teamleiter'],
   'geraet.verleihen': ['admin', 'teamleiter'],
   'verleih.loeschen': ['admin'],
+  'reservierung.beantragen': ['admin', 'teamleiter'],
+  'reservierung.entscheiden': ['admin'],
+  'reservierung.ausgeben': ['admin'],
   'wartung.durchfuehren': ['admin', 'teamleiter'],
   'mangel.anlegen': ['admin', 'teamleiter', 'pilot'],
   'mangel.beheben': ['admin', 'teamleiter'],

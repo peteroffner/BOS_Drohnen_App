@@ -27,6 +27,10 @@
   --color-warn-bg: #fdf2d6;
   --color-fehler: #a81010;
   --color-fehler-bg: #fbe3e3;
+
+  /* Reservierungen: „ausgegeben“ */
+  --color-blau: #1d5fa8;
+  --color-blau-bg: #e3edf8;
 }
 
 html,

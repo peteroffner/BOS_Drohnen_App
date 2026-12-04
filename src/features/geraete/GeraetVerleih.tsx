@@ -1,7 +1,9 @@
 import { Briefcase, ChevronRight, FileDown, Handshake, Trash2, Undo2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { db, jetzt, neueId } from '../../db/db'
-import type { Ausleihe, Geraet, VerleihPosition } from '../../db/types'
+import type { Ausleihe, Geraet, Reservierung, VerleihPosition } from '../../db/types'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { ausleiheVorlage, passendeReservierung, ZWECK_LABEL, zeitraumText } from '../reservierungen/logik'
 import { Badge, Button, Card, Checkbox, EmptyState, Modal, NurAnsichtHinweis, Segmented, TextArea, TextInput } from '../../components/ui'
 import { fmtDatum, fmtDatumZeit, fromDateInput, fromLocalInput, toLocalInput } from '../../lib/format'
 import { useDarf, useMitgliedschaft } from '../auth/kontext'
@@ -21,7 +23,14 @@ export function GeraetVerleih({ geraet, ausleihen, orgName }: { geraet: Geraet; 
   const [loeschen, setLoeschen] = useState<Ausleihe | null>(null)
   const offen = ausleihen.find((a) => a.status === 'verliehen')
   const verlauf = ausleihen.filter((a) => a.status === 'zurueck')
-  const [ausgabe, setAusgabe] = useState(false)
+  const [ausgabe, setAusgabe] = useState<false | { vorlage?: Partial<Ausleihe> }>(false)
+  const [vorschlag, setVorschlag] = useState<Reservierung | null>(null)
+  const reservierungen = useLiveQuery(() => db.reservierungen.where('geraetId').equals(geraet.id).toArray(), [geraet.id]) ?? []
+  const verleihenStarten = () => {
+    const r = passendeReservierung(geraet.id, reservierungen)
+    if (r) setVorschlag(r)
+    else setAusgabe({})
+  }
   const [rueckgabe, setRueckgabe] = useState(false)
   const [pdfFehler, setPdfFehler] = useState('')
 
@@ -89,7 +98,7 @@ export function GeraetVerleih({ geraet, ausleihen, orgName }: { geraet: Geraet; 
             Das Gerät ist bei {orgName}. Beim Verleih wird festgehalten, welche Organisation es mit welchem Inventar ab wann hat; bei der Rückgabe wird jedes Teil geprüft.
           </p>
           {darf && (
-            <Button icon={<Handshake size={18} />} disabled={geraet.status === 'ausser_dienst'} onClick={() => setAusgabe(true)}>
+            <Button icon={<Handshake size={18} />} disabled={geraet.status === 'ausser_dienst'} onClick={verleihenStarten}>
               Gerät verleihen
             </Button>
           )}
@@ -130,7 +139,40 @@ export function GeraetVerleih({ geraet, ausleihen, orgName }: { geraet: Geraet; 
         )}
       </Card>
 
-      {ausgabe && <AusgabeModal geraet={geraet} onClose={() => setAusgabe(false)} />}
+      {ausgabe && <AusgabeModal geraet={geraet} vorlage={ausgabe.vorlage} onClose={() => setAusgabe(false)} />}
+      {vorschlag && (
+        <Modal
+          open
+          onClose={() => setVorschlag(null)}
+          title="Genehmigte Reservierung übernehmen?"
+          footer={
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setVorschlag(null)
+                  setAusgabe({})
+                }}
+              >
+                Ohne Reservierung verleihen
+              </Button>
+              <Button
+                onClick={() => {
+                  setAusgabe({ vorlage: ausleiheVorlage(vorschlag) })
+                  setVorschlag(null)
+                }}
+              >
+                Daten übernehmen
+              </Button>
+            </>
+          }
+        >
+          <p className="text-anthrazit">
+            Für {geraet.name} gibt es eine genehmigte Reservierung: <b>{vorschlag.organisation || ZWECK_LABEL[vorschlag.zweck]}</b>, {zeitraumText(vorschlag.von, vorschlag.bis)} (
+            {ZWECK_LABEL[vorschlag.zweck]}).
+          </p>
+        </Modal>
+      )}
       {rueckgabe && offen && <RueckgabeModal ausleihe={offen} onClose={() => setRueckgabe(false)} />}
       {loeschen && (
         <Modal
@@ -220,7 +262,8 @@ function KofferInhalt({ g, children }: { g: InventarGruppe; children: (x: Invent
   )
 }
 
-function AusgabeModal({ geraet, onClose }: { geraet: Geraet; onClose: () => void }) {
+/** Verleih-Ausgabe; optional vorbelegt aus einer genehmigten Reservierung (`vorlage.reservierungId`). */
+export function AusgabeModal({ geraet, vorlage, onClose }: { geraet: Geraet; vorlage?: Partial<Ausleihe>; onClose: () => void }) {
   const mitglied = useMitgliedschaft()
   const [a, setA] = useState<Ausleihe>(() => ({
     id: neueId(),
@@ -232,6 +275,7 @@ function AusgabeModal({ geraet, onClose }: { geraet: Geraet; onClose: () => void
     ausgabeDurch: mitglied?.anzeigename ?? '',
     positionen: inventarPositionen(geraet),
     erstelltAm: jetzt(),
+    ...vorlage,
   }))
   const [fehler, setFehler] = useState('')
   const set = (p: Partial<Ausleihe>) => setA({ ...a, ...p })
@@ -251,7 +295,11 @@ function AusgabeModal({ geraet, onClose }: { geraet: Geraet; onClose: () => void
       zweck: a.zweck?.trim() || undefined,
       ausgabeBemerkung: a.ausgabeBemerkung?.trim() || undefined,
     }
-    await db.ausleihen.add(sauber)
+    await db.transaction('rw', db.ausleihen, db.reservierungen, async () => {
+      await db.ausleihen.add(sauber)
+      // Reservierung mit der Ausgabe verknüpfen → Status „ausgegeben“
+      if (sauber.reservierungId) await db.reservierungen.update(sauber.reservierungId, { ausleiheId: sauber.id, geaendertAm: jetzt() })
+    })
     onClose()
   }
 

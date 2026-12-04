@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardList, Cog, Gauge, Home, Map, Plane, TriangleAlert, UserCog, Users } from 'lucide-react'
+import { BookOpen, ClipboardList, Cog, Gauge, Home, Map, Plane, TriangleAlert, UserCog, Users, CalendarDays } from 'lucide-react'
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { BenutzerBereich } from '../features/auth/BenutzerBereich'
@@ -20,6 +20,7 @@ const NAV: NavEintrag[] = [
   { to: '/flugbuch', label: 'Flugbuch', icon: <BookOpen size={22} />, mobile: true },
   { to: '/piloten', label: 'Piloten', icon: <Users size={22} />, mobile: true },
   { to: '/geraete', label: 'Geräte', icon: <Plane size={22} /> },
+  { to: '/reservierungen', label: 'Reservierungen', icon: <CalendarDays size={22} /> },
   { to: '/karte', label: 'Karte', icon: <Map size={22} /> },
   { to: '/auswertung', label: 'Auswertung', icon: <Gauge size={22} /> },
   { to: '/einstellungen', label: 'Einstellungen', icon: <Cog size={22} /> },

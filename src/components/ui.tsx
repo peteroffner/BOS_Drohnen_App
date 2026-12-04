@@ -8,12 +8,14 @@ import type { Ampel } from '../lib/stats'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'ok' | 'blau'
 const VARIANT: Record<Variant, string> = {
   primary: 'bg-rot-700 text-white hover:bg-rot-800 active:bg-rot-900 disabled:bg-gray-300',
   secondary: 'bg-white text-anthrazit border border-linie hover:bg-flaeche disabled:text-gray-400',
   ghost: 'text-rot-700 hover:bg-rot-50 disabled:text-gray-400',
   danger: 'bg-dunkel text-white hover:bg-black disabled:bg-gray-300',
+  ok: 'bg-ok text-white hover:brightness-110 disabled:bg-gray-300',
+  blau: 'bg-blau text-white hover:brightness-110 disabled:bg-gray-300',
 }
 
 export function Button({

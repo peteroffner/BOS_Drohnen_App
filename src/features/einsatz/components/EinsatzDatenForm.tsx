@@ -29,6 +29,17 @@ interface Props {
 export function EinsatzDatenForm({ start, org, piloten, geraete, maengel, einsaetze, speichernLabel, onSpeichern, onAbbrechen, gesperrt }: Props) {
   const [e, setE] = useState<Einsatz>(start)
   // Geräte, die gerade an eine andere Organisation verliehen sind
+  // genehmigte, noch nicht ausgegebene Reservierungen in den nächsten 24 h (Einsatz geht vor – nur Hinweis)
+  const reserviert =
+    useLiveQuery(async () => {
+      const jetztMs = Date.now()
+      const rs = await db.reservierungen.where('status').equals('genehmigt').toArray()
+      return new Map(
+        rs
+          .filter((r) => !r.ausleiheId && new Date(r.bis).getTime() > jetztMs && new Date(r.von).getTime() < jetztMs + 86400000)
+          .map((r) => [r.geraetId, `${r.organisation || (r.zweck === 'wartung' ? 'Wartung' : 'Übung')} ab ${new Date(r.von).toLocaleString('de-AT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`]),
+      )
+    }, []) ?? new Map<string, string>()
   const verliehen = useLiveQuery(async () => new Map((await db.ausleihen.where('status').equals('verliehen').toArray()).map((a) => [a.geraetId, a.empfaenger])), []) ?? new Map<string, string>()
   const [hoeheText, setHoeheText] = useState(start.geplanteFlughoeheM?.toString() ?? '')
   const [gps, setGps] = useState<{ laedt: boolean; fehler?: string }>({ laedt: false })
@@ -167,6 +178,7 @@ export function EinsatzDatenForm({ start, org, piloten, geraete, maengel, einsae
                           {g.registrierungsnummer && ` · Reg.-Nr. ${g.registrierungsnummer}`}
                         </span>
                         {g.status !== 'einsatzbereit' && <Badge color={g.status === 'wartung' ? 'gelb' : 'rot'}>{GERAET_STATUS_LABEL[g.status]}</Badge>}
+                        {reserviert.has(g.id) && <Badge color="gelb">reserviert: {reserviert.get(g.id)}</Badge>}
                         {verliehen.has(g.id) && <Badge color="gelb">verliehen an {verliehen.get(g.id)}</Badge>}
                         {nm > 0 && <Badge color="gelb">{nm} offene{nm === 1 ? 'r' : ''} Mangel{nm === 1 ? '' : 'e'}</Badge>}
                       </span>

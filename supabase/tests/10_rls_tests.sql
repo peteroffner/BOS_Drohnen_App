@@ -344,14 +344,38 @@ select tests.als('a1');
 select tests.ok((select not deleted from public.einsaetze where id = '20000000-0000-4000-8000-000000000002'), 'nicht-Admin kann abgeschlossenen Einsatz nicht löschen');
 select tests.ok(tests.zeilen($$update public.einsaetze set deleted = true where id = '20000000-0000-4000-8000-000000000002'$$) = 1, 'admin löscht abgeschlossenen Einsatz (Grabstein)');
 
+-- Reservierungen: Sachbearbeiter beantragt, nur Admin entscheidet
+-- (Rollen hier: tl und a1 sind admin, p1 Pilot) – Sachbearbeiter-Rolle temporär für p2 setzen
+select tests.als('a1');
+select public.mitglied_rolle_aendern(tests.uid('p2'), 'teamleiter');
+select tests.als('p1');
+select tests.fehler(format($$insert into public.reservierungen (id, org_id, data) values ('42000000-0000-4000-8000-000000000001', %L, tests.dok('42000000-0000-4000-8000-000000000001', %L, '{"status":"beantragt"}'))$$, :'org_a', :'org_a'), '42501', 'pilot kann nicht reservieren');
+select tests.als('p2');
+select tests.fehler(format($$insert into public.reservierungen (id, org_id, data) values ('42000000-0000-4000-8000-000000000002', %L, tests.dok('42000000-0000-4000-8000-000000000002', %L, '{"status":"genehmigt"}'))$$, :'org_a', :'org_a'), '42501', 'sachbearbeiter kann nicht direkt genehmigt anlegen');
+insert into public.reservierungen (id, org_id, data) values ('42000000-0000-4000-8000-000000000003', :'org_a', tests.dok('42000000-0000-4000-8000-000000000003', :'org_a', '{"status":"beantragt","organisation":"FF X"}'));
+select tests.ok(tests.zeilen($$update public.reservierungen set data = data || '{"organisation":"FF Y"}' where id = '42000000-0000-4000-8000-000000000003'$$) = 1, 'sachbearbeiter ändert eigenen offenen Antrag');
+select tests.fehler($$update public.reservierungen set data = data || '{"status":"genehmigt"}' where id = '42000000-0000-4000-8000-000000000003'$$, '42501', 'sachbearbeiter kann nicht genehmigen');
+select tests.als('a1');
+select tests.ok(tests.zeilen($$update public.reservierungen set data = data || '{"status":"genehmigt"}' where id = '42000000-0000-4000-8000-000000000003'$$) = 1, 'admin genehmigt');
+select tests.als('p2');
+select tests.fehler($$update public.reservierungen set data = data || '{"organisation":"FF Z"}' where id = '42000000-0000-4000-8000-000000000003'$$, '42501', 'genehmigter Antrag für sachbearbeiter unveränderlich');
+select tests.ok(tests.zeilen($$update public.reservierungen set data = data || '{"status":"storniert","grund":"abgesagt"}' where id = '42000000-0000-4000-8000-000000000003'$$) = 1, 'sachbearbeiter storniert eigenen genehmigten Antrag');
+select tests.als('p1');
+select tests.ok((select count(*) from public.reservierungen) = 1, 'pilot sieht Reservierungen (nur lesen)');
+select tests.ok(tests.zeilen($$update public.reservierungen set data = data || '{"status":"beantragt"}'$$) = 0, 'pilot kann Reservierung nicht ändern');
+select tests.als('b1');
+select tests.ok((select count(*) from public.reservierungen) = 0, 'fremde Org sieht keine Reservierungen');
+select tests.als('a1');
+select public.mitglied_rolle_aendern(tests.uid('p2'), 'pilot');
+
 -- =========================================================================
 -- 11. Realtime / RLS aktiv
 -- =========================================================================
-select tests.ok((select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public') = 7, 'sieben Tabellen in supabase_realtime');
+select tests.ok((select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public') = 8, 'acht Tabellen in supabase_realtime');
 select tests.ok((select bool_and(relrowsecurity) from pg_class where oid in
   ('public.organisationen'::regclass, 'public.piloten'::regclass, 'public.geraete'::regclass, 'public.einsaetze'::regclass,
    'public.wartungen'::regclass, 'public.maengel'::regclass, 'public.mitglieder'::regclass, 'public.einladungen'::regclass,
-   'public.ausleihen'::regclass)), 'RLS auf allen Tabellen aktiv');
+   'public.ausleihen'::regclass, 'public.reservierungen'::regclass)), 'RLS auf allen Tabellen aktiv');
 select tests.ok(not exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prosecdef

@@ -19,6 +19,7 @@ const PilotenListePage = lazySeite(() => import('./features/piloten/PilotenListe
 const PilotDetailPage = lazySeite(() => import('./features/piloten/PilotDetailPage'), 'PilotDetailPage')
 const GeraeteListePage = lazySeite(() => import('./features/geraete/GeraeteListePage'), 'GeraeteListePage')
 const GeraetDetailPage = lazySeite(() => import('./features/geraete/GeraetDetailPage'), 'GeraetDetailPage')
+const ReservierungenPage = lazySeite(() => import('./features/reservierungen/ReservierungenPage'), 'ReservierungenPage')
 // Modul C – Karte, Auswertung, Export
 const KartePage = lazySeite(() => import('./features/karte/KartePage'), 'KartePage')
 // Modul F – Benutzerverwaltung (nur Cloud-Modus)
@@ -46,6 +47,7 @@ export default function App() {
               <Route path="piloten/:id" element={<PilotDetailPage />} />
               <Route path="geraete" element={<GeraeteListePage />} />
               <Route path="geraete/:id" element={<GeraetDetailPage />} />
+              <Route path="reservierungen" element={<ReservierungenPage />} />
               <Route path="karte" element={<KartePage />} />
               <Route path="auswertung" element={<AuswertungPage />} />
               <Route path="einstellungen" element={<EinstellungenPage />} />

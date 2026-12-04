@@ -175,10 +175,44 @@ export interface VerleihPosition {
   bemerkung?: string
 }
 
+export type ReservierungZweck = 'uebung' | 'wartung'
+export type ReservierungStatus = 'beantragt' | 'genehmigt' | 'abgelehnt' | 'storniert'
+
+/**
+ * Reservierung eines Geräts (Antrag → Genehmigung). Die Ausgabe ist ein eigener Schritt:
+ * „Ausgabe starten“ legt eine Ausleihe mit `reservierungId` an und setzt hier `ausleiheId`.
+ * „ausgegeben“/„zurück“ werden aus der verknüpften Ausleihe abgeleitet.
+ */
+export interface Reservierung {
+  id: ID
+  orgId: ID
+  geraetId: ID
+  von: ISODate
+  bis: ISODate
+  zweck: ReservierungZweck
+  /** Feuerwehr / Organisation, die das Gerät bekommt (bei Wartung optional, z. B. Servicepartner) */
+  organisation: string
+  ansprechperson?: string
+  telefon?: string
+  bemerkung?: string
+  status: ReservierungStatus
+  beantragtVon: { userId?: string; name: string }
+  beantragtAm: ISODate
+  entschiedenVon?: string
+  entschiedenAm?: ISODate
+  /** Grund bei Ablehnung bzw. Stornierung */
+  grund?: string
+  /** gesetzt, sobald die Ausgabe gestartet wurde */
+  ausleiheId?: ID
+  geaendertAm: ISODate
+}
+
 export interface Ausleihe {
   id: ID
   orgId: ID
   geraetId: ID
+  /** Ausgabe aus einer genehmigten Reservierung */
+  reservierungId?: ID
   status: 'verliehen' | 'zurueck'
   /** Feuerwehr / Organisation, die das Gerät hat */
   empfaenger: string

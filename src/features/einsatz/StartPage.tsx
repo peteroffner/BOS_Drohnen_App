@@ -11,6 +11,7 @@ import { useDarf } from '../auth/kontext'
 import { EinsatzZeile } from './components/EinsatzZeile'
 import { useEinsaetze, useGeraete, useMaengel, usePiloten } from './data'
 import { useAusleihen } from '../geraete/daten'
+import { ReservierungHinweise } from '../reservierungen/ReservierungHinweise'
 import { fmtDatum } from '../../lib/format'
 import { GERAET_STATUS_LABEL } from './logic/einsatz'
 
@@ -79,6 +80,7 @@ export function StartPage() {
         )}
       </Card>
 
+      <ReservierungHinweise orgId={org.id} />
       {(pilotHinweise.length > 0 || geraetHinweise.length > 0) && (
         <Card title="Hinweise">
           <ul className="-m-4 divide-y divide-linie">
