@@ -2,7 +2,7 @@ name: Deploy GitHub Pages
 
 on:
   push:
-    branches: [main, claude/admiring-wright-6d5eyy]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
