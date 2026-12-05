@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { CalendarPlus, ChevronLeft, ChevronRight, Handshake, Pencil, X } from 'lucide-react'
+import { CalendarPlus, ChevronLeft, ChevronRight, Handshake, Pencil, RotateCcw, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { db, jetzt, neueId } from '../../db/db'
@@ -311,6 +311,11 @@ function ReservierungZeile({ r, daten, gName, onBearbeiten }: { r: Reservierung;
   const darfBeantragen = useDarf('reservierung.beantragen')
   const [ausgabe, setAusgabe] = useState(false)
   const [grundFuer, setGrundFuer] = useState<'abgelehnt' | 'storniert' | null>(null)
+  const [loeschen, setLoeschen] = useState(false)
+  /** versehentlich storniert: zurück auf den Status davor (ohne Angabe: als Antrag) */
+  const wiederherstellen = async () => {
+    await db.reservierungen.update(r.id, { status: r.statusVorStorno ?? 'beantragt', statusVorStorno: undefined, grund: undefined, geaendertAm: jetzt() })
+  }
   const s = anzeigeStatus(r, daten.ausleihen)
   // lokaler Modus (keine Mitgliedschaft) = alles erlaubt
   const eigen = !m || r.beantragtVon.userId === m.userId
@@ -324,6 +329,7 @@ function ReservierungZeile({ r, daten, gName, onBearbeiten }: { r: Reservierung;
     await db.reservierungen.update(r.id, {
       status,
       grund: grund?.trim() || undefined,
+      ...(status === 'storniert' && (r.status === 'beantragt' || r.status === 'genehmigt') ? { statusVorStorno: r.status } : {}),
       entschiedenVon: status === 'storniert' && !darfEntscheiden ? r.entschiedenVon : (m?.anzeigename ?? m?.email ?? 'Administrator'),
       entschiedenAm: status === 'storniert' && !darfEntscheiden ? r.entschiedenAm : jetzt(),
       geaendertAm: jetzt(),
@@ -381,6 +387,16 @@ function ReservierungZeile({ r, daten, gName, onBearbeiten }: { r: Reservierung;
             Zum Verleih / Rückgabe
           </Link>
         )}
+        {s === 'storniert' && darfEntscheiden && (
+          <Button size="sm" variant="secondary" icon={<RotateCcw size={16} />} onClick={() => void wiederherstellen()}>
+            Wiederherstellen
+          </Button>
+        )}
+        {(s === 'storniert' || s === 'abgelehnt') && darfEntscheiden && (
+          <Button size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => setLoeschen(true)}>
+            Löschen
+          </Button>
+        )}
         {darfStornieren && (
           <Button size="sm" variant="ghost" icon={<X size={16} />} onClick={() => setGrundFuer('storniert')}>
             Stornieren
@@ -388,6 +404,35 @@ function ReservierungZeile({ r, daten, gName, onBearbeiten }: { r: Reservierung;
         )}
       </div>
       {ausgabe && geraet && <AusgabeModal geraet={geraet} vorlage={ausleiheVorlage(r)} onClose={() => setAusgabe(false)} />}
+      {loeschen && (
+        <Modal
+          open
+          onClose={() => setLoeschen(false)}
+          title="Reservierung löschen?"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setLoeschen(false)}>
+                Abbrechen
+              </Button>
+              <Button
+                variant="danger"
+                icon={<Trash2 size={16} />}
+                onClick={async () => {
+                  await db.reservierungen.delete(r.id)
+                  setLoeschen(false)
+                }}
+              >
+                Endgültig löschen
+              </Button>
+            </>
+          }
+        >
+          <p className="text-anthrazit">
+            Die {STATUS_LABEL[s]}e Reservierung <b>{gName(r.geraetId)} → {r.organisation || ZWECK_LABEL[r.zweck]}</b> ({zeitraumText(r.von, r.bis)}) wird für alle Benutzer gelöscht. Das kann nicht rückgängig gemacht werden.
+          </p>
+          {s === 'storniert' && <p className="mt-2 text-sm text-gray-600">Versehentlich storniert? Dann besser „Wiederherstellen“ wählen.</p>}
+        </Modal>
+      )}
       {grundFuer && (
         <GrundModal
           titel={grundFuer === 'abgelehnt' ? 'Antrag ablehnen' : 'Reservierung stornieren'}

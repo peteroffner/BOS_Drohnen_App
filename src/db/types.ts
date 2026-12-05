@@ -202,6 +202,8 @@ export interface Reservierung {
   entschiedenAm?: ISODate
   /** Grund bei Ablehnung bzw. Stornierung */
   grund?: string
+  /** Status vor dem Stornieren (für „Wiederherstellen“ durch den Administrator) */
+  statusVorStorno?: 'beantragt' | 'genehmigt'
   /** gesetzt, sobald die Ausgabe gestartet wurde */
   ausleiheId?: ID
   geaendertAm: ISODate
