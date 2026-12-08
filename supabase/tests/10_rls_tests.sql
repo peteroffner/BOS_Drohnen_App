@@ -354,6 +354,11 @@ select tests.als('p2');
 select tests.fehler(format($$insert into public.reservierungen (id, org_id, data) values ('42000000-0000-4000-8000-000000000002', %L, tests.dok('42000000-0000-4000-8000-000000000002', %L, '{"status":"genehmigt"}'))$$, :'org_a', :'org_a'), '42501', 'sachbearbeiter kann nicht direkt genehmigt anlegen');
 insert into public.reservierungen (id, org_id, data) values ('42000000-0000-4000-8000-000000000003', :'org_a', tests.dok('42000000-0000-4000-8000-000000000003', :'org_a', '{"status":"beantragt","organisation":"FF X"}'));
 select tests.ok(tests.zeilen($$update public.reservierungen set data = data || '{"organisation":"FF Y"}' where id = '42000000-0000-4000-8000-000000000003'$$) = 1, 'sachbearbeiter ändert eigenen offenen Antrag');
+-- Härtung: gefälschte Verwaltungsfelder werden überschrieben
+insert into public.reservierungen (id, org_id, data) values ('42000000-0000-4000-8000-000000000004', :'org_a', tests.dok('42000000-0000-4000-8000-000000000004', :'org_a', '{"status":"beantragt","entschiedenVon":"Admin","ausleiheId":"x"}'));
+select tests.ok((select not (data ? 'entschiedenVon') and not (data ? 'ausleiheId') from public.reservierungen where id = '42000000-0000-4000-8000-000000000004'), 'Verwaltungsfelder beim Anlegen entfernt');
+select tests.ok(tests.zeilen($$update public.reservierungen set data = data || '{"status":"storniert","statusVorStorno":"genehmigt","entschiedenVon":"Admin"}' where id = '42000000-0000-4000-8000-000000000004'$$) = 1, 'sachbearbeiter storniert eigenen offenen Antrag');
+select tests.ok((select data->>'statusVorStorno' = 'beantragt' and not (data ? 'entschiedenVon') from public.reservierungen where id = '42000000-0000-4000-8000-000000000004'), 'gefälschtes statusVorStorno/entschiedenVon wird vom Server überschrieben');
 select tests.fehler($$update public.reservierungen set data = data || '{"status":"genehmigt"}' where id = '42000000-0000-4000-8000-000000000003'$$, '42501', 'sachbearbeiter kann nicht genehmigen');
 select tests.als('a1');
 select tests.ok(tests.zeilen($$update public.reservierungen set data = data || '{"status":"genehmigt"}' where id = '42000000-0000-4000-8000-000000000003'$$) = 1, 'admin genehmigt');
@@ -367,8 +372,10 @@ select tests.ok(tests.zeilen($$update public.reservierungen set data = (data - '
 select tests.ok(tests.zeilen($$update public.reservierungen set data = data || '{"status":"storniert"}' where id = '42000000-0000-4000-8000-000000000003'$$) = 1, 'admin storniert');
 select tests.ok(tests.zeilen($$update public.reservierungen set deleted = true where id = '42000000-0000-4000-8000-000000000003'$$) = 1, 'admin löscht stornierte Reservierung');
 select tests.als('p2');
+select tests.fehler($$update public.reservierungen set deleted = false where id = '42000000-0000-4000-8000-000000000003'$$, '42501', 'sachbearbeiter kann gelöschte Reservierung nicht wiederbeleben');
+select tests.als('p2');
 select tests.als('p1');
-select tests.ok((select count(*) from public.reservierungen) = 1, 'pilot sieht Reservierungen (nur lesen, inkl. Grabstein)');
+select tests.ok((select count(*) from public.reservierungen) = 2, 'pilot sieht Reservierungen (nur lesen, inkl. Grabstein)');
 select tests.ok(tests.zeilen($$update public.reservierungen set data = data || '{"status":"beantragt"}'$$) = 0, 'pilot kann Reservierung nicht ändern');
 select tests.als('b1');
 select tests.ok((select count(*) from public.reservierungen) = 0, 'fremde Org sieht keine Reservierungen');

@@ -389,7 +389,7 @@ function ReservierungZeile({ r, daten, gName, onBearbeiten }: { r: Reservierung;
         )}
         {s === 'storniert' && darfEntscheiden && (
           <Button size="sm" variant="secondary" icon={<RotateCcw size={16} />} onClick={() => void wiederherstellen()}>
-            Wiederherstellen
+            Wiederherstellen als {r.statusVorStorno === 'genehmigt' ? 'genehmigt' : 'Antrag'}
           </Button>
         )}
         {(s === 'storniert' || s === 'abgelehnt') && darfEntscheiden && (
