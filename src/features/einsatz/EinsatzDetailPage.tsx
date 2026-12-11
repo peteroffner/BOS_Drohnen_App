@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, FileDown, Printer, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, FileDown, PencilLine, Printer, Trash2 } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -9,9 +9,13 @@ import { formatStunden } from '../../lib/calc'
 import { loeschFolgen } from './logic/loeschen'
 import { fmtDatumZeit } from '../../lib/format'
 import { useOrg } from '../../lib/useOrg'
-import { useEinsatzRechte } from '../auth/kontext'
+import { useDarf, useEinsatzRechte, useMitgliedschaft } from '../auth/kontext'
+import { mitgliedName } from '../auth/logik'
 import { VORLAGEN } from '../../templates/checkliste_v9'
 import { AbschlussSchritt } from './components/Abschluss'
+import { AenderungBanner } from './components/AenderungBanner'
+import { AenderungDialog } from './components/AenderungDialog'
+import { AenderungListe } from './components/AenderungListe'
 import { ChecklisteSektion } from './components/Checkliste'
 import { EinsatzDatenForm } from './components/EinsatzDatenForm'
 import { EinsatzendeSchritt } from './components/Einsatzende'
@@ -21,7 +25,7 @@ import { FluegeSchritt } from './components/Fluege'
 import { KarteCard } from './components/KarteCard'
 import { SchrittLeiste } from './components/SchrittLeiste'
 import { schritte, startSchritt } from './logic/schritte'
-import { aendereEinsatz, gleicheMaengelAb, loescheEinsatz, speichereAntwort, useEinsaetze, useGeraete, useMaengel, usePiloten } from './data'
+import { aendereEinsatz, beendeAdminBearbeitung, gleicheMaengelAb, loescheEinsatz, speichereAntwort, starteAdminBearbeitung, useAdminBearbeitung, useEinsaetze, useGeraete, useMaengel, usePiloten } from './data'
 import { flugFreigabe, istDronespaceItem, sektionenFuerPhase } from './logic/checkliste'
 import { ART_LABEL, STATUS_FARBE, STATUS_LABEL } from './logic/einsatz'
 
@@ -93,6 +97,7 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
   const [alleMaengel, setAlleMaengel] = useState(false)
   const [bestaetigt, setBestaetigt] = useState(false)
   const [gespeichert, setGespeichert] = useState(false)
+  const [adminDialog, setAdminDialog] = useState(false)
   const [pdf, setPdf] = useState<'aus' | 'laeuft' | 'fehler'>('aus')
   const vorlage = VORLAGEN[einsatz.vorlageId]
   const liste = schritte(einsatz, vorlage)
@@ -100,8 +105,12 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
   const aktiv = Math.min(8, Math.max(1, Number(params.get('schritt')) || vorschlag))
   const rechte = useEinsatzRechte(einsatz)
   const abgeschlossen = einsatz.status === 'abgeschlossen'
-  /** schreibgeschützt: abgeschlossen ODER keine Berechtigung (Cloud-Modus) */
-  const gesperrt = abgeschlossen || !rechte.bearbeiten
+  const ich = useMitgliedschaft()
+  const darfAdminBearbeiten = useDarf('einsatz.abgeschlossen_bearbeiten')
+  /** Administrator-Bearbeitung nach Abschluss läuft (Kommentar im Änderungsprotokoll angelegt) */
+  const adminModus = useAdminBearbeitung(einsatz.id) && abgeschlossen && darfAdminBearbeiten
+  /** schreibgeschützt: abgeschlossen (außer Admin-Bearbeitung) ODER keine Berechtigung (Cloud-Modus) */
+  const gesperrt = abgeschlossen ? !adminModus : !rechte.bearbeiten
   const freigabe = vorlage ? flugFreigabe(einsatz, vorlage) : { frei: true, offen: [], uebersteuert: [] }
 
   const geheZu = (nr: number) => {
@@ -163,6 +172,11 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
             <Button variant="secondary" icon={<Printer size={18} />} onClick={() => window.print()}>
               Protokoll drucken
             </Button>
+            {abgeschlossen && darfAdminBearbeiten && !adminModus && (
+              <Button variant="secondary" icon={<PencilLine size={18} />} onClick={() => setAdminDialog(true)}>
+                Bearbeiten (Admin)
+              </Button>
+            )}
             {rechte.loeschen && (
               <Button variant="secondary" icon={<Trash2 size={18} />} onClick={() => setLoeschen(true)} aria-label="Einsatz löschen">
                 <span className="hidden sm:inline">Löschen</span>
@@ -179,6 +193,7 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
         {!abgeschlossen && !rechte.bearbeiten && (
           <NurAnsichtHinweis className="mb-3" text="Keine Berechtigung – nur Ansicht. Diesen Einsatz können nur der Anleger, eingetragene Piloten, Sachbearbeiter Drohne oder Administratoren bearbeiten." />
         )}
+        {adminModus && <AenderungBanner onBeenden={() => beendeAdminBearbeitung(einsatz.id)} />}
         <SchrittLeiste liste={liste} aktiv={aktiv} onWahl={geheZu} />
         <h2 className="mb-3 mt-4 text-xl font-bold text-dunkel">
           <span className="text-rot-700">{aktiv}.</span> {titel}
@@ -243,7 +258,10 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
           )}
           {aktiv === 6 && <EinsatzendeSchritt einsatz={einsatz} gesperrt={gesperrt} />}
           {aktiv === 8 && (
-            <AbschlussSchritt einsatz={einsatz} piloten={ctx.piloten} geraete={ctx.geraete} nurAnsicht={!rechte.bearbeiten} darfNachtrag={rechte.nachtrag} />
+            <>
+              <AbschlussSchritt einsatz={einsatz} piloten={ctx.piloten} geraete={ctx.geraete} nurAnsicht={!rechte.bearbeiten} darfNachtrag={rechte.nachtrag} adminBearbeitung={adminModus} />
+              <AenderungListe einsatz={einsatz} />
+            </>
           )}
 
           <div className="flex justify-between gap-2">
@@ -266,6 +284,18 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
       <div className="hidden print:block">
         <EinsatzProtokoll einsatz={einsatz} vorlage={vorlage} org={ctx.org} piloten={ctx.piloten} geraete={ctx.geraete} />
       </div>
+
+      <AenderungDialog
+        offen={adminDialog}
+        onClose={() => setAdminDialog(false)}
+        onStart={(kommentar) =>
+          starteAdminBearbeitung(einsatz.id, {
+            kommentar,
+            autor: ich ? mitgliedName(ich) : 'Lokaler Benutzer',
+            userId: ich?.userId,
+          })
+        }
+      />
 
       <Modal
         open={loeschen}

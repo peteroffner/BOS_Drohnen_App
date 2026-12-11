@@ -84,10 +84,10 @@ export function FlugbuchPage() {
 
           {/* Tablet/Desktop: Tabelle (bewusst horizontal scrollbar) */}
           <div className="hidden overflow-x-auto rounded-lg border border-linie bg-white md:block">
-            <table className="w-full min-w-[1200px] text-left text-sm">
+            <table className="w-full min-w-[1300px] text-left text-sm">
               <thead className="bg-flaeche text-xs uppercase tracking-wide text-gray-600">
                 <tr>
-                  {['#', 'Datum', 'Pilot', 'Gerät', 'Einsatzort', 'Start', 'Landung', 'Dauer', 'Durchführung', 'Payload', 'Einsatz / Ausbildung', 'Beschreibung', 'Einsatzleiter', 'Unfall', 'Bemerkungen'].map(
+                  {['#', 'Datum', 'Pilot', 'Gerät', 'Einsatzort', 'Startpunkt', 'Start', 'Landung', 'Dauer', 'Durchführung', 'Payload', 'Einsatz / Ausbildung', 'Beschreibung', 'Einsatzleiter', 'Unfall', 'Bemerkungen'].map(
                     (h) => (
                       <th key={h} className="whitespace-nowrap px-2 py-2">
                         {h}
@@ -109,9 +109,19 @@ export function FlugbuchPage() {
                       </Link>
                     </td>
                     <td className="whitespace-nowrap px-2 py-2 tabular-nums">{fmtDatum(z.start)}</td>
-                    <td className="px-2 py-2">{z.pilot}</td>
+                    <td className="px-2 py-2">
+                      {z.pilot}
+                      {z.pilotwechsel && (
+                        <span className="block whitespace-nowrap text-xs text-gray-600" data-testid="flugbuch-pilotwechsel">
+                          {z.pilotwechsel}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-2 py-2">{z.geraet}</td>
                     <td className="px-2 py-2">{z.einsatzort}</td>
+                    <td className="px-2 py-2" data-testid="flugbuch-startpunkt">
+                      {z.startpunkt}
+                    </td>
                     <td className="px-2 py-2 tabular-nums">{fmtZeit(z.start)}</td>
                     <td className="px-2 py-2 tabular-nums">{z.landung ? fmtZeit(z.landung) : <Badge color="rot">läuft</Badge>}</td>
                     <td className="whitespace-nowrap px-2 py-2 tabular-nums">{z.landung ? `${z.minuten} min` : ''}</td>
@@ -127,7 +137,7 @@ export function FlugbuchPage() {
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-linie bg-flaeche font-bold">
-                  <td className="px-2 py-2" colSpan={7}>
+                  <td className="px-2 py-2" colSpan={8}>
                     Summe: {summe.fluege} {summe.fluege === 1 ? 'Flug' : 'Flüge'}
                   </td>
                   <td className="whitespace-nowrap px-2 py-2 tabular-nums">{formatStunden(summe.minuten)}</td>
@@ -158,7 +168,9 @@ function FlugKarte({ z }: { z: FlugbuchZeile }) {
           <div className="mt-1 break-words text-sm">
             <b>{z.pilot || 'Pilot ?'}</b> · {z.geraet} · {z.landung ? `${z.minuten} min` : 'läuft'} · {z.einsatz.flugart}
           </div>
+          {z.pilotwechsel && <div className="break-words text-xs text-gray-700">Pilotwechsel: {z.pilotwechsel}</div>}
           {z.einsatzort && <div className="break-words text-sm text-gray-700">{z.einsatzort}</div>}
+          {z.startpunkt && <div className="break-words text-xs text-gray-700">Startpunkt: {z.startpunkt}</div>}
           {z.beschreibung && <div className="break-words text-sm text-gray-600">{z.beschreibung}</div>}
           {z.einsatzleiter && <div className="break-words text-xs text-gray-600">EL: {z.einsatzleiter}</div>}
           {z.bemerkung && <div className="break-words text-xs text-gray-600">Bem.: {z.bemerkung}</div>}

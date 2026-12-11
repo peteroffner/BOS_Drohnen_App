@@ -30,16 +30,21 @@ export function AbschlussSchritt({
   geraete,
   nurAnsicht = false,
   darfNachtrag = true,
+  adminBearbeitung = false,
 }: {
   einsatz: Einsatz
   piloten: Pilot[]
   geraete: Geraet[]
   nurAnsicht?: boolean
   darfNachtrag?: boolean
+  /** Administrator-Bearbeitung eines abgeschlossenen Einsatzes: inhaltliche Felder editierbar, Unterschriften/Abschluss bleiben gesperrt */
+  adminBearbeitung?: boolean
 }) {
   const abgeschlossen = einsatz.status === 'abgeschlossen'
-  /** schreibgeschützt: abgeschlossen oder keine Berechtigung */
+  /** Unterschriften/Abschluss: schreibgeschützt bei abgeschlossenem Einsatz (auch im Admin-Modus) oder ohne Berechtigung */
   const gesperrt = abgeschlossen || nurAnsicht
+  /** inhaltliche Felder (Anmerkungen, Beschreibung, Unfall) */
+  const felderGesperrt = abgeschlossen ? !adminBearbeitung : nurAnsicht
   const [ohneFlug, setOhneFlug] = useState(false)
   const [dialog, setDialog] = useState(false)
   const hindernisse = abschlussHindernisseNeu(einsatz, piloten, ohneFlug)
@@ -56,14 +61,14 @@ export function AbschlussSchritt({
             mehrzeilig
             wert={einsatz.anmerkungen ?? ''}
             speichern={(v) => void speichere(einsatz.id, { anmerkungen: v || undefined })}
-            disabled={gesperrt}
+            disabled={felderGesperrt}
           />
           <AutoFeld
             label="Kurzbeschreibung für das Flugbuch"
             hint="Erscheint im Flugbuch in der Spalte „Beschreibung“ (sonst Grund des Fluges)"
             wert={einsatz.beschreibung ?? ''}
             speichern={(v) => void speichere(einsatz.id, { beschreibung: v || undefined })}
-            disabled={gesperrt}
+            disabled={felderGesperrt}
           />
           <Segmented
             label="Unfall"
@@ -73,7 +78,7 @@ export function AbschlussSchritt({
               { value: 'ja', label: 'ja' },
             ]}
             onChange={(v) => void speichere(einsatz.id, { unfall: v === 'ja' })}
-            disabled={gesperrt}
+            disabled={felderGesperrt}
           />
           {einsatz.unfall && (
             <div className="grid gap-4 sm:grid-cols-2">
@@ -82,13 +87,13 @@ export function AbschlussSchritt({
                 type="date"
                 value={toDateInput(einsatz.unfallMeldungDatum)}
                 onChange={(e) => void speichere(einsatz.id, { unfallMeldungDatum: fromDateInput(e.target.value) })}
-                disabled={gesperrt}
+                disabled={felderGesperrt}
               />
               <AutoFeld
                 label="Meldung an"
                 wert={einsatz.unfallMeldungAn ?? ''}
                 speichern={(v) => void speichere(einsatz.id, { unfallMeldungAn: v || undefined })}
-                disabled={gesperrt}
+                disabled={felderGesperrt}
                 placeholder="z. B. Austro Control, Versicherung"
               />
             </div>

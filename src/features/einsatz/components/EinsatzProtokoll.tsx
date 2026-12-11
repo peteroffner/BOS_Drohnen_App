@@ -5,7 +5,9 @@ import { abstandsKurztext, abstandsModus, abstandsRegel, dauerMinuten, sicherhei
 import { fmtDatum, fmtDatumZeit, fmtZeit, pilotName } from '../../../lib/format'
 import { antwortText, findeItem, gewaehlteOptionen, itemErledigt } from '../logic/checkliste'
 import { rollenAnzeigeName, UNTERSCHRIFT_ROLLE_LABEL, unterschriftFuer, unterschriftSlots, weitereUnterschriften, zeigeUnterschriftSlots } from '../logic/abschluss'
-import { akkuNummer, ART_LABEL, EREIGNIS_TYP_LABEL, rechtsgrundlageText, rolleName, sortierteEreignisse, STATUS_LABEL } from '../logic/einsatz'
+import { pilotwechselText } from '../../../lib/stats'
+import { startpunktText } from '../../karte/startpunkt'
+import { akkuNummer, einsatzPiloten, ART_LABEL, EREIGNIS_TYP_LABEL, rechtsgrundlageText, rolleName, sortierteEreignisse, STATUS_LABEL } from '../logic/einsatz'
 import { alteEinsatzendeEintraege, einsatzendeZeilen, FLUGDIENST_AKTIV_LABEL } from '../logic/einsatzende'
 
 /**
@@ -32,9 +34,13 @@ export function EinsatzProtokoll({
   const einsatzGeraete = geraete.filter((g) => e.geraetIds.includes(g.id))
   const pName = (id: string) => {
     const p = piloten.find((x) => x.id === id)
-    return p ? pilotName(p) : rolleName(e.rollen.pilot)
+    return p ? pilotName(p) : rolleName(einsatzPiloten(e).find((r) => r.pilotId === id)) || rolleName(e.rollen.pilot)
   }
   const fluege = [...e.fluege].sort((a, b) => a.nr - b.nr)
+  // Akkuspannung wird nicht mehr erfasst – Spalten nur, wenn alte Flüge Werte haben
+  const spannung = fluege.some((f) => f.spannungVor != null || f.spannungNach != null)
+  const kopf = ['Nr.', 'Gerät', 'Akku', ...(spannung ? ['Spannung vor', 'Spannung nach'] : []), 'Start', 'Landung', 'Dauer', 'Zwischencheck', 'Pilot', 'Startpunkt']
+  const aenderungen = [...(e.aenderungen ?? [])].sort((a, b) => a.zeit.localeCompare(b.zeit))
   const [gedruckt] = useState(() => new Date().toISOString())
   const ueb = new Map((e.uebersteuerungen ?? []).map((u) => [u.itemId, u]))
 
@@ -128,7 +134,7 @@ export function EinsatzProtokoll({
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr>
-              {['Nr.', 'Gerät', 'Akku', 'Spannung vor', 'Spannung nach', 'Start', 'Landung', 'Dauer', 'Zwischencheck', 'Pilot'].map((h) => (
+              {kopf.map((h) => (
                 <th key={h} className="border border-anthrazit px-1 py-0.5 text-left">
                   {h}
                 </th>
@@ -138,7 +144,7 @@ export function EinsatzProtokoll({
           <tbody>
             {fluege.length === 0 && (
               <tr>
-                <td colSpan={10} className="border border-anthrazit px-1 py-0.5">
+                <td colSpan={kopf.length} className="border border-anthrazit px-1 py-0.5">
                   keine Flüge
                 </td>
               </tr>
@@ -148,13 +154,21 @@ export function EinsatzProtokoll({
                 <Td>{f.nr}</Td>
                 <Td>{geraete.find((g) => g.id === f.geraetId)?.name}</Td>
                 <Td>{akkuNummer(geraete, f)}</Td>
-                <Td>{f.spannungVor !== undefined ? `${f.spannungVor} V` : ''}</Td>
-                <Td>{f.spannungNach !== undefined ? `${f.spannungNach} V` : ''}</Td>
+                {spannung && <Td>{f.spannungVor != null ? `${f.spannungVor} V` : ''}</Td>}
+                {spannung && <Td>{f.spannungNach != null ? `${f.spannungNach} V` : ''}</Td>}
                 <Td>{fmtZeit(f.start)}</Td>
                 <Td>{fmtZeit(f.landung)}</Td>
                 <Td>{f.landung ? `${dauerMinuten(f.start, f.landung)} min` : ''}</Td>
                 <Td>{f.nr === 1 ? '–' : f.zwischencheck ? '✓' : '✗'}</Td>
-                <Td>{pName(f.pilotId)}</Td>
+                <Td>
+                  {pName(f.pilotId)}
+                  {pilotwechselText(f, pName, true) && (
+                    <span className="block text-xs" data-testid="protokoll-pilotwechsel">
+                      Wechsel: {pilotwechselText(f, pName, true)}
+                    </span>
+                  )}
+                </Td>
+                <Td>{startpunktText(f.startpunkt)}</Td>
               </tr>
             ))}
           </tbody>
@@ -218,6 +232,12 @@ export function EinsatzProtokoll({
           )}
         </div>
       </Abschnitt>
+
+      {aenderungen.length > 0 && (
+        <Abschnitt titel="Änderungen nach Abschluss">
+          <Tabelle zeilen={aenderungen.map((a) => [`${fmtDatumZeit(a.zeit)} – ${a.autor}`, a.kommentar])} />
+        </Abschnitt>
+      )}
 
       {(e.nachtraege ?? []).length > 0 && (
         <Abschnitt titel="Nachträge">

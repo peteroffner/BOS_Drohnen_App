@@ -65,7 +65,9 @@ export function istEigenerEinsatz(
   if (!m.pilotId) return false
   if (e.rollen?.pilot?.pilotId === m.pilotId) return true
   if ((e.rollen?.weiterePiloten ?? []).some((r) => r.pilotId === m.pilotId)) return true
-  return (e.fluege ?? []).some((f) => f.pilotId === m.pilotId)
+  return (e.fluege ?? []).some(
+    (f) => f.pilotId === m.pilotId || (f.pilotWechsel ?? []).some((w) => w.pilotId === m.pilotId),
+  )
 }
 
 export interface EinsatzRechte {

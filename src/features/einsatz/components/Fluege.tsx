@@ -7,8 +7,14 @@ import { jetzt, neueId } from '../../../db/db'
 import { dauerMinuten } from '../../../lib/calc'
 import { fmtZeit, fromLocalInput, pilotName, toLocalInput } from '../../../lib/format'
 import type { FlugFreigabe } from '../logic/checkliste'
-import { akkuNummer, einsatzPiloten, formatLaufzeit, laufenderFlug, naechsteFlugNr, parseZahl, vorschlagPilotId } from '../logic/einsatz'
+import { akkuNummer, einsatzPiloten, formatLaufzeit, laufenderFlug, naechsteFlugNr, vorschlagPilotId } from '../logic/einsatz'
 import { aendereEinsatz } from '../data'
+import { pilotwechselText } from '../../../lib/stats'
+import { startpunktText } from '../../karte/startpunkt'
+import { flugPilotName } from './FlugLogik'
+import { PilotAmSteuer } from './FlugPilotwechsel'
+import { StartpunktFeld } from './FlugStartpunkt'
+import { useStartpunkt } from './FlugStartpunktHook'
 import { UebersteuernModal, UebersteuerungenListe } from './Uebersteuern'
 
 interface Props {
@@ -20,6 +26,8 @@ interface Props {
 }
 
 const fmtV = (v?: number) => (v === undefined ? '' : `${v.toLocaleString('de-AT')} V`)
+/** Alte Flüge (vor 12/2026) können Akkuspannungen haben – nur dann Spalten anzeigen */
+const hatSpannung = (fluege: Flug[]) => fluege.some((f) => f.spannungVor != null || f.spannungNach != null)
 
 /** Schritt 5: Flüge starten/landen, Flüge-Tabelle */
 export function FluegeSchritt({ einsatz, piloten, geraete, freigabe, gesperrt }: Props) {
@@ -29,14 +37,16 @@ export function FluegeSchritt({ einsatz, piloten, geraete, freigabe, gesperrt }:
   const [bearbeite, setBearbeite] = useState<Flug | null>(null)
   const laufend = laufenderFlug(einsatz)
   const einsatzGeraete = geraete.filter((g) => einsatz.geraetIds.includes(g.id))
+  /** Flüge starten/landen/Pilot wechseln nur im laufenden Einsatz – bei abgeschlossenem nur Korrigieren (Admin-Bearbeitung) */
+  const betrieb = !gesperrt && einsatz.status !== 'abgeschlossen'
 
   return (
     <div className="flex flex-col gap-4">
-      {!gesperrt && laufend && (
+      {betrieb && laufend && (
         <LaufenderFlug flug={laufend} einsatz={einsatz} piloten={piloten} geraete={geraete} onLanden={() => setLandungOffen(true)} />
       )}
 
-      {!gesperrt && !laufend && (
+      {betrieb && !laufend && (
         <Card>
           {!freigabe.frei ? (
             <div className="flex flex-col gap-3">
@@ -108,8 +118,8 @@ function LaufenderFlug({ flug, einsatz, piloten, geraete, onLanden }: { flug: Fl
     return () => window.clearInterval(t)
   }, [])
   const sek = (now - new Date(flug.start).getTime()) / 1000
-  const pilot = piloten.find((p) => p.id === flug.pilotId)
   const geraet = geraete.find((g) => g.id === flug.geraetId)
+  const sp = startpunktText(flug.startpunkt)
   return (
     <section className="rounded-lg border-4 border-rot-700 bg-white p-4 text-center" aria-live="polite">
       <div className="text-sm font-bold uppercase tracking-widest text-rot-700">Flug {flug.nr} läuft</div>
@@ -117,9 +127,11 @@ function LaufenderFlug({ flug, einsatz, piloten, geraete, onLanden }: { flug: Fl
         {formatLaufzeit(sek)}
       </div>
       <div className="mb-4 text-sm text-gray-700">
-        Start {fmtZeit(flug.start)} · {pilot ? pilotName(pilot) : einsatz.rollen.pilot?.name || 'Pilot ?'} · {geraet?.name ?? ''}
+        Start {fmtZeit(flug.start)} · {geraet?.name ?? ''}
         {flug.akkuId && ` · Akku ${akkuNummer(geraete, flug)}`}
+        {sp && <span className="block">Startpunkt: {sp}</span>}
       </div>
+      <PilotAmSteuer einsatz={einsatz} flug={flug} piloten={piloten} />
       <Button size="lg" className="w-full" icon={<PlaneLanding size={26} />} onClick={onLanden}>
         Gelandet
       </Button>
@@ -144,7 +156,7 @@ function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], 
   const extern = einsatz.rollen.pilot && !einsatz.rollen.pilot.pilotId ? einsatz.rollen.pilot.name : ''
   const felder = (
     <>
-      <Field label="Pilot" hint={einsatzIds.length > 1 ? 'Piloten laut Einsatzdaten – weitere Piloten in Schritt 1 ergänzen' : undefined}>
+      <Field label={f?.pilotWechsel?.length ? 'Pilot beim Start' : 'Pilot'} hint={einsatzIds.length > 1 ? 'Piloten laut Einsatzdaten – weitere Piloten in Schritt 1 ergänzen' : undefined}>
         {(id) => (
           <select id={id} className="input" value={pilotId} onChange={(e) => setPilotId(e.target.value)}>
             <option value="">{extern ? `${extern} (extern)` : '– wählen –'}</option>
@@ -198,7 +210,7 @@ function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], 
 
 function FlugStartModal({ einsatz, piloten, geraete, onClose }: { einsatz: Einsatz; piloten: Pilot[]; geraete: Geraet[]; onClose: () => void }) {
   const form = useFlugFormular(einsatz, piloten, geraete)
-  const [spannung, setSpannung] = useState('')
+  const sp = useStartpunkt(einsatz)
   const [zwischencheck, setZwischencheck] = useState(false)
   const weitererFlug = einsatz.fluege.length > 0
   const ok = !!form.geraetId && (!!form.pilotId || !!einsatz.rollen.pilot?.name)
@@ -217,6 +229,7 @@ function FlugStartModal({ einsatz, piloten, geraete, onClose }: { einsatz: Einsa
             icon={<PlaneTakeoff size={20} />}
             onClick={async () => {
               const start = jetzt()
+              const startpunkt = sp.wert()
               await aendereEinsatz(einsatz.id, (e) => {
                 if (laufenderFlug(e)) return
                 e.fluege.push({
@@ -225,9 +238,9 @@ function FlugStartModal({ einsatz, piloten, geraete, onClose }: { einsatz: Einsa
                   pilotId: form.pilotId,
                   geraetId: form.geraetId,
                   akkuId: form.akkuId || undefined,
-                  spannungVor: parseZahl(spannung),
                   start,
                   zwischencheck: weitererFlug ? zwischencheck : false,
+                  ...(startpunkt ? { startpunkt } : {}),
                 })
                 e.status = 'laufend'
                 // Pilot, der noch nicht in den Einsatzdaten steht, als weiteren Piloten übernehmen
@@ -248,7 +261,7 @@ function FlugStartModal({ einsatz, piloten, geraete, onClose }: { einsatz: Einsa
     >
       <div className="flex flex-col gap-4">
         {form.felder}
-        <TextInput label="Spannung vor dem Flug (V)" inputMode="decimal" value={spannung} onChange={(e) => setSpannung(e.target.value)} />
+        <StartpunktFeld einsatz={einsatz} sp={sp} />
         {weitererFlug && (
           <div className="rounded-md border border-linie bg-flaeche px-3">
             <Checkbox checked={zwischencheck} onChange={setZwischencheck} label="Zwischenchecks (Punkte 12–17) erledigt" hint="Vor jedem weiteren Flug (Akkuwechsel) prüfen" />
@@ -260,7 +273,6 @@ function FlugStartModal({ einsatz, piloten, geraete, onClose }: { einsatz: Einsa
 }
 
 function LandungModal({ einsatz, flug, onClose }: { einsatz: Einsatz; flug: Flug; onClose: () => void }) {
-  const [spannung, setSpannung] = useState('')
   const [bemerkung, setBemerkung] = useState('')
   return (
     <Modal
@@ -280,7 +292,6 @@ function LandungModal({ einsatz, flug, onClose }: { einsatz: Einsatz; flug: Flug
                 const f = e.fluege.find((x) => x.id === flug.id)
                 if (!f || f.landung) return
                 f.landung = landung
-                f.spannungNach = parseZahl(spannung)
                 if (bemerkung.trim()) f.bemerkung = bemerkung.trim()
               })
               onClose()
@@ -293,8 +304,7 @@ function LandungModal({ einsatz, flug, onClose }: { einsatz: Einsatz; flug: Flug
     >
       <div className="flex flex-col gap-4">
         <p>Landezeit wird beim Speichern auf „jetzt“ gesetzt.</p>
-        <TextInput label="Spannung nach dem Flug (V)" inputMode="decimal" value={spannung} onChange={(e) => setSpannung(e.target.value)} autoFocus />
-        <TextInput label="Bemerkung (optional)" value={bemerkung} onChange={(e) => setBemerkung(e.target.value)} />
+        <TextInput label="Bemerkung (optional)" value={bemerkung} onChange={(e) => setBemerkung(e.target.value)} autoFocus />
       </div>
     </Modal>
   )
@@ -302,10 +312,10 @@ function LandungModal({ einsatz, flug, onClose }: { einsatz: Einsatz; flug: Flug
 
 function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { einsatz: Einsatz; flug: Flug; piloten: Pilot[]; geraete: Geraet[]; onClose: () => void }) {
   const form = useFlugFormular(einsatz, piloten, geraete, flug)
+  const sp = useStartpunkt(einsatz, flug)
+  const [wechsel, setWechsel] = useState(() => [...(flug.pilotWechsel ?? [])].sort((a, b) => a.zeit.localeCompare(b.zeit)))
   const [start, setStart] = useState(toLocalInput(flug.start))
   const [landung, setLandung] = useState(toLocalInput(flug.landung))
-  const [vor, setVor] = useState(flug.spannungVor?.toString().replace('.', ',') ?? '')
-  const [nach, setNach] = useState(flug.spannungNach?.toString().replace('.', ',') ?? '')
   const [zc, setZc] = useState(flug.zwischencheck)
   const [bemerkung, setBemerkung] = useState(flug.bemerkung ?? '')
   const [loeschen, setLoeschen] = useState(false)
@@ -348,11 +358,15 @@ function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { ein
                   akkuId: form.akkuId || undefined,
                   start: startIso!,
                   landung: landIso,
-                  spannungVor: parseZahl(vor),
-                  spannungNach: parseZahl(nach),
                   zwischencheck: zc,
                   bemerkung: bemerkung.trim() || undefined,
                 })
+                // alte Spannungswerte (spannungVor/Nach) bleiben unverändert erhalten
+                const startpunkt = sp.wert()
+                if (startpunkt) f.startpunkt = startpunkt
+                else delete f.startpunkt
+                if (wechsel.length) f.pilotWechsel = wechsel
+                else delete f.pilotWechsel
               })
               onClose()
             }}
@@ -367,9 +381,25 @@ function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { ein
         <div className="grid gap-4 sm:grid-cols-2">
           <TextInput label="Start" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} error={!startIso ? fehler : undefined} />
           <TextInput label="Landung" type="datetime-local" value={landung} onChange={(e) => setLandung(e.target.value)} error={startIso ? fehler : undefined} hint="leer = Flug läuft noch" />
-          <TextInput label="Spannung vor (V)" inputMode="decimal" value={vor} onChange={(e) => setVor(e.target.value)} />
-          <TextInput label="Spannung nach (V)" inputMode="decimal" value={nach} onChange={(e) => setNach(e.target.value)} />
         </div>
+        <StartpunktFeld einsatz={einsatz} sp={sp} />
+        {wechsel.length > 0 && (
+          <div className="rounded-md border border-linie p-3" data-testid="wechsel-liste">
+            <div className="mb-1 text-sm font-bold">Pilotwechsel (Pilot oben = Pilot beim Start)</div>
+            <ul className="flex flex-col gap-1">
+              {wechsel.map((w, i) => (
+                <li key={`${w.zeit}-${i}`} className="flex items-center justify-between gap-2 text-sm">
+                  <span>
+                    {fmtZeit(w.zeit)} → <b>{flugPilotName(einsatz, piloten, w.pilotId) || 'unbekannt'}</b>
+                  </span>
+                  <Button variant="ghost" aria-label={`Wechsel um ${fmtZeit(w.zeit)} entfernen`} icon={<Trash2 size={16} />} onClick={() => setWechsel((x) => x.filter((_, j) => j !== i))}>
+                    Entfernen
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <Checkbox checked={zc} onChange={setZc} label="Zwischencheck (Punkte 12–17) erledigt" />
         <TextInput label="Bemerkung" value={bemerkung} onChange={(e) => setBemerkung(e.target.value)} />
       </div>
@@ -381,26 +411,29 @@ export function FlugTabelle({ einsatz, piloten, geraete, onBearbeiten }: { einsa
   const fluege = [...einsatz.fluege].sort((a, b) => a.nr - b.nr)
   const summe = fluege.reduce((s, f) => s + dauerMinuten(f.start, f.landung), 0)
   const mehrereGeraete = new Set(fluege.map((f) => f.geraetId)).size > 1
+  const spannung = hatSpannung(fluege)
+  const pName = (id: string) => flugPilotName(einsatz, piloten, id) || einsatz.rollen.pilot?.name || 'Pilot ?'
   return (
     <div className="-mx-4 overflow-x-auto px-4">
-      <table className="w-full min-w-[640px] text-left text-sm">
+      <table className="w-full min-w-[760px] text-left text-sm">
         <thead>
           <tr className="border-b-2 border-linie text-xs uppercase tracking-wide text-gray-600">
             <th className="py-2 pr-2">Nr.</th>
             <th className="py-2 pr-2">Akku</th>
-            <th className="py-2 pr-2">Spannung vor</th>
-            <th className="py-2 pr-2">Spannung nach</th>
+            {spannung && <th className="py-2 pr-2">Spannung vor</th>}
+            {spannung && <th className="py-2 pr-2">Spannung nach</th>}
             <th className="py-2 pr-2">Start</th>
             <th className="py-2 pr-2">Landung</th>
             <th className="py-2 pr-2">Dauer</th>
             <th className="py-2 pr-2">Zwischencheck</th>
             <th className="py-2 pr-2">Pilot</th>
+            <th className="py-2 pr-2">Startpunkt</th>
             {onBearbeiten && <th className="py-2" />}
           </tr>
         </thead>
         <tbody>
           {fluege.map((f) => {
-            const p = piloten.find((x) => x.id === f.pilotId)
+            const wechselText = pilotwechselText(f, pName)
             const g = geraete.find((x) => x.id === f.geraetId)
             return (
               <tr key={f.id} className="border-b border-linie">
@@ -409,13 +442,25 @@ export function FlugTabelle({ einsatz, piloten, geraete, onBearbeiten }: { einsa
                   {akkuNummer(geraete, f)}
                   {mehrereGeraete && g && <span className="block text-xs text-gray-600">{g.name}</span>}
                 </td>
-                <td className="py-2 pr-2 tabular-nums">{fmtV(f.spannungVor)}</td>
-                <td className="py-2 pr-2 tabular-nums">{fmtV(f.spannungNach)}</td>
+                {spannung && <td className="py-2 pr-2 tabular-nums">{fmtV(f.spannungVor)}</td>}
+                {spannung && <td className="py-2 pr-2 tabular-nums">{fmtV(f.spannungNach)}</td>}
                 <td className="py-2 pr-2 tabular-nums">{fmtZeit(f.start)}</td>
                 <td className="py-2 pr-2 tabular-nums">{f.landung ? fmtZeit(f.landung) : <Badge color="rot">läuft</Badge>}</td>
                 <td className="py-2 pr-2 tabular-nums">{f.landung ? `${dauerMinuten(f.start, f.landung)} min` : ''}</td>
                 <td className="py-2 pr-2">{f.nr === 1 ? '–' : f.zwischencheck ? '✓' : <Badge color="gelb">nein</Badge>}</td>
-                <td className="whitespace-nowrap py-2 pr-2">{p ? pilotName(p) : einsatz.rollen.pilot?.name ?? ''}</td>
+                <td className="py-2 pr-2">
+                  {wechselText ? (
+                    <span className="block" data-testid="pilotwechsel">
+                      {wechselText}
+                    </span>
+                  ) : (
+                    <span className="whitespace-nowrap">{pName(f.pilotId)}</span>
+                  )}
+                </td>
+                <td className="py-2 pr-2">
+                  {f.startpunkt?.bezeichnung && <span className="block font-semibold">{f.startpunkt.bezeichnung}</span>}
+                  {f.startpunkt?.position && <span className="block text-xs tabular-nums text-gray-600">{startpunktText({ position: f.startpunkt.position })}</span>}
+                </td>
                 {onBearbeiten && (
                   <td className="py-1 text-right">
                     <Button size="sm" variant="ghost" aria-label={`Flug ${f.nr} korrigieren`} onClick={() => onBearbeiten(f)}>
@@ -429,11 +474,11 @@ export function FlugTabelle({ einsatz, piloten, geraete, onBearbeiten }: { einsa
         </tbody>
         <tfoot>
           <tr className="font-semibold">
-            <td className="py-2 pr-2" colSpan={6}>
+            <td className="py-2 pr-2" colSpan={spannung ? 6 : 4}>
               {fluege.length} {fluege.length === 1 ? 'Flug' : 'Flüge'}
             </td>
             <td className="py-2 pr-2 tabular-nums">{summe} min</td>
-            <td colSpan={onBearbeiten ? 3 : 2} />
+            <td colSpan={onBearbeiten ? 4 : 3} />
           </tr>
         </tfoot>
       </table>

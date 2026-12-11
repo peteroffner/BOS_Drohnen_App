@@ -45,6 +45,17 @@ describe('Demodaten', () => {
     for (const w of d.wartungen) expect(gMap.has(w.geraetId)).toBe(true)
   })
 
+  it('Startpunkte, ein Pilotwechsel, Termine und eine Änderung; keine Spannungswerte', () => {
+    const fluege = d.einsaetze.flatMap((e) => e.fluege)
+    expect(fluege.some((f) => f.startpunkt?.bezeichnung === 'Einsatzleitung')).toBe(true)
+    expect(fluege.some((f) => f.startpunkt?.bezeichnung === 'Einsatzabschnitt 1')).toBe(true)
+    expect(fluege.filter((f) => f.pilotWechsel?.length)).toHaveLength(1)
+    expect(fluege.every((f) => f.spannungVor === undefined && f.spannungNach === undefined)).toBe(true)
+    expect(d.einsaetze.some((e) => (e.aenderungen ?? []).length > 0)).toBe(true)
+    expect(d.termine.map((t) => t.art)).toEqual(expect.arrayContaining(['uebung', 'schulung']))
+    expect(d.termine.every((t) => t.von > heute.toISOString() && t.bis > t.von && t.orgId === 'org1')).toBe(true)
+  })
+
   it('Piloten zeigen alle drei Ampelzustände (Standardregeln)', () => {
     const ampeln = d.piloten.map((p) => pilotStatus(p, d.einsaetze, STANDARD_FREIGABE_REGELN, heute).ampel)
     expect(ampeln).toEqual(['gruen', 'gelb', 'rot'])

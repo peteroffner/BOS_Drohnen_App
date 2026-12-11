@@ -1,6 +1,7 @@
 import type { Einsatz, Geraet, Mangel, Pilot } from '../../../db/types'
 import { dauerMinuten } from '../../../lib/calc'
 import { pilotName } from '../../../lib/format'
+import { flugBeteiligte } from '../../../lib/stats'
 
 export interface LoeschFolgen {
   fluege: number
@@ -31,7 +32,7 @@ export function loeschFolgen(e: Einsatz, geraete: Geraet[], piloten: Pilot[], ma
     const min = dauerMinuten(f.start, f.landung)
     minuten += min
     add(jeGeraet, f.geraetId, min)
-    add(jePilot, f.pilotId, min)
+    for (const b of flugBeteiligte(f)) add(jePilot, b.pilotId, b.minuten)
     if (f.akkuId) jeAkku.set(f.akkuId, (jeAkku.get(f.akkuId) ?? 0) + 1)
   }
   const gName = (id: string) => geraete.find((g) => g.id === id)?.name ?? 'unbekanntes Gerät'

@@ -73,7 +73,7 @@ function abschnitt(n: PilotNachweis, org: { name: string }, zeitraum: string, er
         table: {
           headerRows: 1,
           dontBreakRows: true,
-          widths: [16, 46, 62, 32, 110, '*', 56],
+          widths: [16, 46, 62, 36, 110, '*', 56],
           body: [
             [th('#'), th('Datum'), th('Start – Landung'), th('Dauer'), th('Gerät'), th('Ort'), th('Art')],
             ...n.fluege.map((f, i): TableCell[] => [
@@ -82,7 +82,13 @@ function abschnitt(n: PilotNachweis, org: { name: string }, zeitraum: string, er
               `${fmtZeit(f.start)} – ${fmtZeit(f.landung)}`,
               { text: formatStunden(f.minuten), alignment: 'right' },
               f.geraet,
-              { stack: [f.ort || '–', ...(f.bezeichnung ? [{ text: f.bezeichnung, style: 'klein', color: PDF_FARBE.grau }] : [])] },
+              {
+                stack: [
+                  f.ort || '–',
+                  ...(f.bezeichnung ? [{ text: f.bezeichnung, style: 'klein', color: PDF_FARBE.grau }] : []),
+                  ...(f.geteilt ? [{ text: `Pilotwechsel: Anteil an Flug von ${formatStunden(f.gesamtMinuten)}`, style: 'klein', color: PDF_FARBE.grau }] : []),
+                ],
+              },
               f.art === 'einsatz' ? 'Einsatz' : ART_LABEL[f.art],
             ]),
           ],
@@ -130,7 +136,7 @@ function abschnitt(n: PilotNachweis, org: { name: string }, zeitraum: string, er
     fluege,
     { text: 'Summen', style: 'h2' },
     summen,
-    { text: 'Maßgeblich ist der im Flug eingetragene Pilot (Steuerer). Stunden werden aus Start- und Landezeit der Flüge berechnet.', style: 'klein', color: PDF_FARBE.grau, margin: [0, 4, 0, 0] },
+    { text: 'Maßgeblich ist der Pilot am Steuer (Steuerer). Stunden werden aus Start- und Landezeit der Flüge berechnet; bei einem Pilotwechsel im Flug zählt die Flugzeit anteilig, der Flug für jeden beteiligten Piloten.', style: 'klein', color: PDF_FARBE.grau, margin: [0, 4, 0, 0] },
     unterschrift,
   ]
 }

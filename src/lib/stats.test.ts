@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Einsatz, FreigabeRegeln, Pilot } from '../db/types'
 import { abstandsModus, abstandsRegel, dauerMinuten, formatStunden, sicherheitsabstaende } from './calc'
-import { pilotStatistik, pilotStatus } from './stats'
+import { aktuellerPilotId, flugAbschnitte, flugBeteiligte, pilotStatistik, pilotStatus } from './stats'
 
 const heute = new Date('2026-11-12T12:00:00Z')
 
@@ -118,5 +118,85 @@ describe('Pilotenstatus (Ampel)', () => {
     const p = pilot({ qualifikationen: [{ id: 'q', typ: 'A2', gueltigBis: '2026-01-01' }] })
     expect(pilotStatus(p, genug, regeln, heute).ampel).toBe('rot')
     expect(pilotStatus(pilot({ qualifikationen: [] }), genug, regeln, heute).ampel).toBe('rot')
+  })
+})
+
+describe('Pilotwechsel während des Flugs', () => {
+  const t = (min: number) => new Date(Date.UTC(2026, 10, 10, 10, 0) + min * 60000).toISOString()
+  const flug = (wechsel: { zeit: string; pilotId: string }[], landungMin: number | null = 30) => ({
+    pilotId: 'p1',
+    start: t(0),
+    landung: landungMin === null ? undefined : t(landungMin),
+    pilotWechsel: wechsel,
+  })
+
+  it('ohne Wechsel: ein Abschnitt, alle Minuten beim Piloten des Flugs', () => {
+    expect(flugAbschnitte(flug([]))).toEqual([{ pilotId: 'p1', start: t(0), ende: t(30), minuten: 30 }])
+    expect(flugAbschnitte({ pilotId: 'p1', start: t(0), landung: t(30) })).toHaveLength(1)
+  })
+
+  it('ein Wechsel teilt die Zeit; Summe = Flugdauer', () => {
+    const a = flugAbschnitte(flug([{ zeit: t(13), pilotId: 'p2' }]))
+    expect(a.map((x) => [x.pilotId, x.minuten])).toEqual([['p1', 13], ['p2', 17]])
+    expect(a[0].ende).toBe(a[1].start)
+  })
+
+  it('Rundung: Abschnittsminuten summieren sich exakt auf die Flugminuten', () => {
+    const f = { pilotId: 'p1', start: '2026-11-10T10:00:00.000Z', landung: '2026-11-10T10:07:31.000Z', pilotWechsel: [
+      { zeit: '2026-11-10T10:02:31.000Z', pilotId: 'p2' },
+      { zeit: '2026-11-10T10:05:31.000Z', pilotId: 'p3' },
+    ] }
+    const a = flugAbschnitte(f)
+    expect(a.reduce((s, x) => s + x.minuten, 0)).toBe(dauerMinuten(f.start, f.landung))
+  })
+
+  it('A → B → A: ein Beteiligter A mit summierten Minuten', () => {
+    const b = flugBeteiligte(flug([{ zeit: t(10), pilotId: 'p2' }, { zeit: t(20), pilotId: 'p1' }]))
+    expect(b).toEqual([{ pilotId: 'p1', minuten: 20 }, { pilotId: 'p2', minuten: 10 }])
+  })
+
+  it('Reihenfolge im Array egal, Wechsel außerhalb des Flugs werden begrenzt, Wechsel zum selben Piloten ignoriert', () => {
+    const a = flugAbschnitte(flug([{ zeit: t(20), pilotId: 'p3' }, { zeit: t(5), pilotId: 'p2' }, { zeit: t(6), pilotId: 'p2' }, { zeit: t(99), pilotId: 'p4' }]))
+    expect(a.map((x) => [x.pilotId, x.minuten])).toEqual([['p1', 5], ['p2', 15], ['p3', 10]])
+    // Wechsel vor dem Start: erster Pilot hat keine Zeit
+    const b = flugAbschnitte(flug([{ zeit: t(-10), pilotId: 'p2' }]))
+    expect(b.map((x) => [x.pilotId, x.minuten])).toEqual([['p2', 30]])
+  })
+
+  it('laufender Flug: letzter Abschnitt ohne Ende', () => {
+    const a = flugAbschnitte(flug([{ zeit: t(8), pilotId: 'p2' }], null))
+    expect(a).toHaveLength(2)
+    expect(a[1].ende).toBeUndefined()
+    expect(a[0].minuten).toBe(8)
+  })
+
+  it('aktuellerPilotId: letzter Wechsel nach Zeit, sonst Startpilot', () => {
+    expect(aktuellerPilotId(flug([]))).toBe('p1')
+    expect(aktuellerPilotId(flug([{ zeit: t(20), pilotId: 'p3' }, { zeit: t(5), pilotId: 'p2' }]))).toBe('p3')
+    expect(aktuellerPilotId(flug([{ zeit: t(20), pilotId: 'p3' }, { zeit: t(5), pilotId: 'p2' }]), t(10))).toBe('p2')
+  })
+
+  it('pilotStatistik: Zeit anteilig, Flug zählt für jeden beteiligten Piloten, Gerät unverändert', () => {
+    const e = einsatz('2026-11-10T10:00:00.000Z', 30)
+    e.fluege[0].pilotWechsel = [{ zeit: t(12), pilotId: 'p2' }]
+    const s1 = pilotStatistik(pilot({ id: 'p1' }), [e], 90, heute)
+    const s2 = pilotStatistik(pilot({ id: 'p2' }), [e], 90, heute)
+    expect(s1.gesamt).toEqual({ fluege: 1, minuten: 12 })
+    expect(s2.gesamt).toEqual({ fluege: 1, minuten: 18 })
+    expect(s2.einsatz).toEqual({ fluege: 1, minuten: 18 })
+    expect(s2.imRegelZeitraum.fluege).toBe(1)
+    expect(s2.letzterFlug).toBe(e.fluege[0].start)
+    expect(pilotStatistik(pilot({ id: 'p3' }), [e], 90, heute).gesamt.fluege).toBe(0)
+  })
+
+  it('pilotStatus: Einspringer-Flug zählt für die Mindestflüge', () => {
+    const es = [1, 2, 3].map((i) => {
+      const e = einsatz(`2026-11-0${i}T10:00:00.000Z`, 20)
+      e.fluege[0].pilotId = 'p1'
+      e.fluege[0].pilotWechsel = [{ zeit: new Date(Date.parse(e.fluege[0].start) + 5 * 60000).toISOString(), pilotId: 'p2' }]
+      return e
+    })
+    expect(pilotStatus(pilot({ id: 'p2' }), es, regeln, heute).ampel).toBe('gruen')
+    expect(pilotStatus(pilot({ id: 'p2' }), es.slice(0, 2), regeln, heute).ampel).toBe('gelb')
   })
 })

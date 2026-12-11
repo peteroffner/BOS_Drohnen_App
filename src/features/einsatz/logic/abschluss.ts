@@ -1,5 +1,6 @@
 import type { Einsatz, Pilot, Rolle, Unterschrift } from '../../../db/types'
 import { pilotName } from '../../../lib/format'
+import { flugBeteiligte } from '../../../lib/stats'
 import { laufenderFlug } from './einsatz'
 
 /**
@@ -58,11 +59,14 @@ export function unterschriftSlots(e: EinsatzLite, piloten: PilotLite[]): Untersc
   }
   for (const r of [e.rollen.pilot, ...(e.rollen.weiterePiloten ?? [])]) if (r) add(r.pilotId, rollenAnzeigeName(r, piloten))
   for (const f of [...e.fluege].sort((a, b) => a.nr - b.nr)) {
-    if (!f.pilotId) continue
-    const p = piloten.find((x) => x.id === f.pilotId)
-    // Pilot aus der Liste, der bereits als Freitext mit gleichem Namen eingetragen ist, nicht doppelt
-    if (!ids.has(f.pilotId) && p && namen.has(norm(pilotName(p)))) continue
-    add(f.pilotId, p ? pilotName(p) : '')
+    // Pilot beim Start und alle Piloten nach Pilotwechsel
+    for (const { pilotId } of flugBeteiligte(f)) {
+      if (!pilotId) continue
+      const p = piloten.find((x) => x.id === pilotId)
+      // Pilot aus der Liste, der bereits als Freitext mit gleichem Namen eingetragen ist, nicht doppelt
+      if (!ids.has(pilotId) && p && namen.has(norm(pilotName(p)))) continue
+      add(pilotId, p ? pilotName(p) : '')
+    }
   }
   if (slots.length === 0) {
     // Kein Pilot eingetragen: ein Pilot-Feld mit frei wählbarem Namen

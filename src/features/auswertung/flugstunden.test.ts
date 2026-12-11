@@ -107,3 +107,32 @@ describe('Flugstunden je Pilot', () => {
     expect(json).toContain('Vorerfasste Flugstunden')
   })
 })
+
+describe('Pilotwechsel im Flugstundennachweis', () => {
+  /** e5: Flug von a (30 min), nach 12 min übernimmt b; e6: normaler Flug von b (10 min) */
+  const wechselEinsatz = (() => {
+    const e = einsatz('e5', '2026-06-01T10:00:00', 'einsatz', [['a', 30]])
+    e.fluege[0].pilotWechsel = [{ zeit: new Date(new Date(e.fluege[0].start).getTime() + 12 * 60000).toISOString(), pilotId: 'b' }]
+    return e
+  })()
+  const es = [wechselEinsatz, einsatz('e6', '2026-06-02T10:00:00', 'training', [['b', 10]])]
+
+  it('Anteil je Pilot, Flug zählt für beide, Summe = Flugdauer', () => {
+    const fa = pilotFluege('a', es, [geraet])
+    const fb = pilotFluege('b', es, [geraet])
+    expect(fa.map((f) => [f.minuten, f.gesamtMinuten, f.geteilt])).toEqual([[12, 30, true]])
+    expect(fb.map((f) => [f.minuten, f.gesamtMinuten, f.geteilt])).toEqual([[18, 30, true], [10, 10, false]])
+    expect(fa[0].minuten + fb[0].minuten).toBe(30)
+  })
+
+  it('Nachweis-Summen und PDF-Hinweis', () => {
+    const [a, b] = flugstundenNachweis(piloten, es, es, [geraet], STANDARD_FREIGABE_REGELN, undefined, heute)
+    expect(a.einsatz).toEqual({ fluege: 1, minuten: 12 })
+    expect(b.einsatz).toEqual({ fluege: 1, minuten: 18 })
+    expect(b.training).toEqual({ fluege: 1, minuten: 10 })
+    expect(a.gesamtLaufend.minuten).toBe(600 + 12)
+    const json = JSON.stringify(flugstundenPdfDoc([a, b], { name: 'FF Test' }, '2026', heute).content)
+    expect(json).toContain('Pilotwechsel: Anteil an Flug von')
+  })
+})
+

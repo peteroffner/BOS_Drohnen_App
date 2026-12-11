@@ -24,8 +24,8 @@ export function flugbuchPdfDoc(zeilen: FlugbuchZeile[], org: { name: string }, z
     body.push([
       { text: String(z.nr), alignment: 'right' },
       z.datum,
-      { stack: [{ text: z.pilot, bold: true }, z.geraet] },
-      z.einsatzort,
+      { stack: [{ text: z.pilot, bold: true }, ...(z.pilotwechsel ? [{ text: z.pilotwechsel, fontSize: 6.5, color: PDF_FARBE.grau }] : []), z.geraet] },
+      { stack: [z.einsatzort, ...(z.startpunkt ? [{ text: `Start: ${z.startpunkt}`, fontSize: 6.5, color: PDF_FARBE.grau }] : [])] },
       { stack: [`${z.start} – ${z.landung}`, { text: z.dauer, bold: true }] },
       z.durchfuehrung,
       z.payload,
@@ -53,7 +53,7 @@ export function flugbuchPdfDoc(zeilen: FlugbuchZeile[], org: { name: string }, z
     },
     zeilen.length
       ? {
-          table: { headerRows: 1, dontBreakRows: true, widths: [14, 40, 85, 65, 52, 34, 52, '*', 78, 48, 75], body },
+          table: { headerRows: 1, dontBreakRows: true, widths: [14, 40, 85, 75, 52, 34, 52, '*', 78, 48, 75], body },
           layout: LINIEN_LAYOUT,
           fontSize: 7.5,
         }

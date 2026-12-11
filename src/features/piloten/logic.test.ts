@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Einsatz, Pilot } from '../../db/types'
 import type { PilotStatistik } from '../../lib/stats'
-import { gueltigkeit, pilotPasst, pilotVerwendet, pruefeAnhang, sortierePiloten, teileMinuten, zuMinuten, type PilotZeile } from './logic'
+import { gueltigkeit, pilotPasst, fluegeVonPilot, pilotVerwendet, pruefeAnhang, sortierePiloten, teileMinuten, zuMinuten, type PilotZeile } from './logic'
 
 const heute = new Date('2026-11-12T12:00:00Z')
 
@@ -37,7 +37,21 @@ describe('Pilot in Verwendung', () => {
   it('über Flug oder Rolle', () => {
     expect(pilotVerwendet('p1', [e({})])).toBe(false)
     expect(pilotVerwendet('p1', [e({ fluege: [{ pilotId: 'p1' }] as Einsatz['fluege'] })])).toBe(true)
+    const wechsel = { id: 'f', nr: 1, pilotId: 'p2', geraetId: 'g', start: '2026-11-01T10:00:00Z', landung: '2026-11-01T10:20:00Z', zwischencheck: false, pilotWechsel: [{ zeit: '2026-11-01T10:05:00Z', pilotId: 'p1' }] }
+    expect(pilotVerwendet('p1', [e({ fluege: [wechsel] as Einsatz['fluege'] })])).toBe(true)
     expect(pilotVerwendet('p1', [e({ rollen: { luftraumbeobachter: [{ name: 'x', pilotId: 'p1' }] } })])).toBe(true)
+  })
+})
+
+describe('fluegeVonPilot mit Pilotwechsel', () => {
+  const flug = { id: 'f', nr: 1, pilotId: 'p2', geraetId: 'g', start: '2026-11-01T10:00:00Z', landung: '2026-11-01T10:20:00Z', zwischencheck: false, pilotWechsel: [{ zeit: '2026-11-01T10:05:00Z', pilotId: 'p1' }] }
+  const einsatz = { id: 'e', art: 'einsatz', fluege: [flug], rollen: {} } as unknown as Einsatz
+  it('beide Piloten bekommen den Flug mit ihrem Anteil', () => {
+    const a = fluegeVonPilot('p1', [einsatz])
+    const b = fluegeVonPilot('p2', [einsatz])
+    expect(a.map((x) => [x.minuten, x.gesamtMinuten, x.geteilt])).toEqual([[15, 20, true]])
+    expect(b.map((x) => [x.minuten, x.gesamtMinuten, x.geteilt])).toEqual([[5, 20, true]])
+    expect(fluegeVonPilot('p3', [einsatz])).toEqual([])
   })
 })
 

@@ -1,8 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useSyncExternalStore } from 'react'
 import { db, jetzt, neueId } from '../../db/db'
 import type { ChecklistAntwort, Einsatz, Geraet, Mangel, Pilot } from '../../db/types'
 import { VORLAGEN } from '../../templates/checkliste_v9'
 import { maengelAbgleich } from './logic/maengel'
+import { GUELTIG_STUNDEN, haengeAenderungAn, kommentarGueltig, neueAenderung, stelleGeschuetzteFelderWiederHer } from './logic/aenderung'
 
 /** Datenzugriff des Einsatz-Moduls (Dexie). */
 
@@ -36,15 +38,67 @@ export class EinsatzGesperrtError extends Error {
 }
 
 /**
- * Einsatz in einer Transaktion ändern. Abgeschlossene Einsätze sind gesperrt
- * (außer `erlaubeAbgeschlossen` für Nachträge).
+ * Administrator-Bearbeitung abgeschlossener Einsätze: pro Einsatz nur für diese Sitzung (im Speicher,
+ * nach Reload wieder gesperrt) und nur, nachdem ein Kommentar im Änderungsprotokoll angelegt wurde.
+ * Der Server prüft zusätzlich Rolle admin + frischen eigenen Kommentar (tg_einsatz_schutz).
+ */
+const adminModus = new Map<string, { zeit: number }>()
+const abonnenten = new Set<() => void>()
+const meldeModus = () => abonnenten.forEach((f) => f())
+
+/** Läuft für diesen Einsatz eine Administrator-Bearbeitung? (endet nach der Gültigkeit des Kommentars) */
+export function adminBearbeitungAktiv(id: string): boolean {
+  const m = adminModus.get(id)
+  return !!m && Date.now() - m.zeit < GUELTIG_STUNDEN * 3600_000
+}
+
+export const useAdminBearbeitung = (id: string) =>
+  useSyncExternalStore(
+    (f) => {
+      abonnenten.add(f)
+      return () => void abonnenten.delete(f)
+    },
+    () => adminBearbeitungAktiv(id),
+  )
+
+/**
+ * Protokolleintrag (Pflicht-Kommentar) anlegen und die Bearbeitung des abgeschlossenen Einsatzes
+ * für diese Sitzung freischalten. Die Berechtigung (Recht „einsatz.abgeschlossen_bearbeiten“) prüft die UI.
+ */
+export async function starteAdminBearbeitung(id: string, p: { kommentar: string; autor: string; userId?: string }): Promise<void> {
+  if (!kommentarGueltig(p.kommentar)) throw new Error('Kommentar zu kurz')
+  const zeit = jetzt()
+  await aendereEinsatz(
+    id,
+    (e) => {
+      if (e.status !== 'abgeschlossen') throw new Error('Einsatz ist nicht abgeschlossen')
+      haengeAenderungAn(e, neueAenderung({ id: neueId(), zeit, autor: p.autor, userId: p.userId, kommentar: p.kommentar }))
+    },
+    true,
+  )
+  adminModus.set(id, { zeit: Date.parse(zeit) })
+  meldeModus()
+}
+
+export function beendeAdminBearbeitung(id: string): void {
+  if (adminModus.delete(id)) meldeModus()
+}
+
+/**
+ * Einsatz in einer Transaktion ändern. Abgeschlossene Einsätze sind gesperrt – außer für Nachträge
+ * (`erlaubeAbgeschlossen`) und solange eine Administrator-Bearbeitung läuft (starteAdminBearbeitung);
+ * dabei bleiben Status, Abschlusszeit, Unterschriften, Nachträge und Änderungsprotokoll unverändert.
  */
 export async function aendereEinsatz(id: string, fn: (e: Einsatz) => void, erlaubeAbgeschlossen = false): Promise<void> {
   await db.transaction('rw', db.einsaetze, async () => {
     const e = await db.einsaetze.get(id)
     if (!e) return
-    if (e.status === 'abgeschlossen' && !erlaubeAbgeschlossen) throw new EinsatzGesperrtError()
+    const geschlossen = e.status === 'abgeschlossen' && !erlaubeAbgeschlossen
+    const adminEdit = geschlossen && adminBearbeitungAktiv(id)
+    if (geschlossen && !adminEdit) throw new EinsatzGesperrtError()
+    const vorher = adminEdit ? structuredClone(e) : null
     fn(e)
+    if (vorher) stelleGeschuetzteFelderWiederHer(vorher, e)
     e.geaendertAm = jetzt()
     await db.einsaetze.put(e)
   })

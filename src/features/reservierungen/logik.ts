@@ -1,4 +1,4 @@
-import type { Ausleihe, Reservierung, ReservierungZweck } from '../../db/types'
+import type { Ausleihe, Reservierung, ReservierungZweck, Termin, TerminArt } from '../../db/types'
 
 export type AnzeigeStatus = 'beantragt' | 'genehmigt' | 'ausgegeben' | 'zurueck' | 'abgelehnt' | 'storniert'
 
@@ -122,4 +122,81 @@ export function zeitraumText(von: string, bis: string): string {
   const f = (iso: string) =>
     new Date(iso).toLocaleString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '')
   return `${f(von)} – ${f(bis)}`
+}
+
+// ---------------------------------------------------------------- Termine
+
+export const TERMIN_ARTEN: TerminArt[] = ['uebung', 'schulung', 'besprechung', 'wartung', 'sonstiges']
+
+export const TERMIN_ART_LABEL: Record<TerminArt, string> = {
+  uebung: 'Übung',
+  schulung: 'Schulung',
+  besprechung: 'Besprechung',
+  wartung: 'Wartung',
+  sonstiges: 'Sonstiges',
+}
+
+const tagStart = (datum: string) => {
+  const [j, m, t] = datum.split('-').map(Number)
+  return new Date(j, m - 1, t)
+}
+
+/** Zeitraum eines ganztägigen Termins: von = 00:00 des ersten Tages, bis = 00:00 NACH dem letzten Tag (exklusiv) */
+export function ganztaegigZeitraum(vonDatum: string, bisDatum: string): { von: string; bis: string } {
+  if (!vonDatum || !bisDatum) return { von: '', bis: '' }
+  const b = tagStart(bisDatum)
+  return { von: tagStart(vonDatum).toISOString(), bis: new Date(b.getFullYear(), b.getMonth(), b.getDate() + 1).toISOString() }
+}
+
+/** Letzter (inklusiver) Kalendertag eines ganztägigen Termins als YYYY-MM-DD */
+export function letzterTag(t: Pick<Termin, 'von' | 'bis'>): string {
+  if (!t.bis) return ''
+  return lokalesDatum(new Date(ms(t.bis) - 1))
+}
+
+/** Termine, die den (lokalen) Kalendertag berühren, nach Beginn sortiert */
+export function termineAmTag(datum: string, liste: Termin[]): Termin[] {
+  const s = tagStart(datum)
+  const tag = { von: s.toISOString(), bis: new Date(s.getFullYear(), s.getMonth(), s.getDate() + 1).toISOString() }
+  return liste.filter((t) => ueberlappt(t, tag)).sort((a, b) => a.von.localeCompare(b.von))
+}
+
+/** Kommende bzw. laufende Termine (noch nicht beendet), die nächsten zuerst */
+export function naechsteTermine(liste: Termin[], jetzt = new Date(), max = 8): Termin[] {
+  return liste
+    .filter((t) => ms(t.bis) > jetzt.getTime())
+    .sort((a, b) => a.von.localeCompare(b.von))
+    .slice(0, max)
+}
+
+/** Termin prüfen, Fehlermeldung oder undefined */
+export function terminFehler(t: Pick<Termin, 'titel' | 'art' | 'von' | 'bis' | 'ganztaegig'>): string | undefined {
+  if (!t.titel.trim()) return 'Titel angeben.'
+  if (!t.art) return 'Art wählen.'
+  if (!t.von || !t.bis) return t.ganztaegig ? 'Datum (von/bis) angeben.' : 'Zeitraum (von/bis) angeben.'
+  if (t.ganztaegig) {
+    if (ms(t.bis) <= ms(t.von)) return '„Bis“ darf nicht vor „Von“ liegen.'
+  } else if (ms(t.bis) <= ms(t.von)) return '„Bis“ muss nach „Von“ liegen.'
+  return undefined
+}
+
+/** Aktive Reservierungen der betroffenen Geräte, die sich mit dem Termin überschneiden (nur Information) */
+export function terminUeberschneidungen(
+  t: Pick<Termin, 'von' | 'bis' | 'geraetIds'>,
+  reservierungen: Reservierung[],
+  ausleihen: Pick<Ausleihe, 'id' | 'status'>[],
+): Reservierung[] {
+  if (!t.von || !t.bis || !t.geraetIds?.length) return []
+  return reservierungen.filter((r) => t.geraetIds!.includes(r.geraetId) && istAktiv(anzeigeStatus(r, ausleihen)) && ueberlappt(r, t))
+}
+
+/** „Mo 14.12. 08:00 – 10:00“ bzw. „Mo 14.12. – Di 15.12.“ bei ganztägig */
+export function terminZeitText(t: Pick<Termin, 'von' | 'bis' | 'ganztaegig'>): string {
+  const tag = (iso: string) => new Date(iso).toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace(',', '')
+  if (t.ganztaegig) {
+    const ende = new Date(ms(t.bis) - 1).toISOString()
+    return lokalesDatum(new Date(t.von)) === lokalesDatum(new Date(ende)) ? `${tag(t.von)} · ganztägig` : `${tag(t.von)} – ${tag(ende)} · ganztägig`
+  }
+  const zeit = (iso: string) => new Date(iso).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })
+  return lokalesDatum(new Date(t.von)) === lokalesDatum(new Date(t.bis)) ? `${tag(t.von)} ${zeit(t.von)} – ${zeit(t.bis)}` : zeitraumText(t.von, t.bis)
 }

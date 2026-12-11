@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Ausleihe, Reservierung } from '../../db/types'
-import { amTag, anzeigeStatus, antragFehler, ausleiheVorlage, erinnerungen, monatsTage, passendeReservierung, ueberschneidungen } from './logik'
+import type { Ausleihe, Reservierung, Termin } from '../../db/types'
+import { amTag, anzeigeStatus, antragFehler, ausleiheVorlage, erinnerungen, ganztaegigZeitraum, letzterTag, monatsTage, naechsteTermine, passendeReservierung, terminFehler, termineAmTag, terminUeberschneidungen, terminZeitText, ueberschneidungen } from './logik'
 
 const r = (p: Partial<Reservierung>): Reservierung => ({
   id: 'r',
@@ -83,5 +83,63 @@ describe('Ausgabe', () => {
     expect(antragFehler(r({ bis: '2026-12-13T00:00:00Z' }))).toMatch(/nach/)
     expect(antragFehler(r({ organisation: ' ' }))).toMatch(/Organisation/)
     expect(antragFehler(r({ zweck: 'wartung', organisation: '' }))).toBeUndefined()
+  })
+})
+
+const t = (p: Partial<Termin>): Termin => ({
+  id: 't',
+  orgId: 'o',
+  titel: 'Übung',
+  art: 'uebung',
+  von: new Date(2026, 11, 14, 18).toISOString(),
+  bis: new Date(2026, 11, 14, 20).toISOString(),
+  erstelltVon: { name: 'X' },
+  erstelltAm: '2026-12-01T10:00:00Z',
+  geaendertAm: '2026-12-01T10:00:00Z',
+  ...p,
+})
+
+describe('Termine', () => {
+  it('Validierung', () => {
+    expect(terminFehler(t({}))).toBeUndefined()
+    expect(terminFehler(t({ titel: '  ' }))).toMatch(/Titel/)
+    expect(terminFehler(t({ von: '' }))).toMatch(/Zeitraum/)
+    expect(terminFehler(t({ bis: t({}).von }))).toMatch(/nach/)
+    const g = ganztaegigZeitraum('2026-12-14', '2026-12-14')
+    expect(terminFehler(t({ ...g, ganztaegig: true }))).toBeUndefined()
+    const falsch = ganztaegigZeitraum('2026-12-15', '2026-12-14')
+    expect(terminFehler(t({ ...falsch, ganztaegig: true }))).toMatch(/nicht vor/)
+  })
+  it('ganztägig: bis exklusiv, letzter Tag inklusiv', () => {
+    const g = ganztaegigZeitraum('2026-12-14', '2026-12-15')
+    expect(letzterTag(g)).toBe('2026-12-15')
+    expect(termineAmTag('2026-12-15', [t({ ...g, ganztaegig: true })])).toHaveLength(1)
+    expect(termineAmTag('2026-12-16', [t({ ...g, ganztaegig: true })])).toHaveLength(0)
+  })
+  it('Termine je Tag, mehrtägig und sortiert', () => {
+    const a = t({ id: 'a' })
+    const b = t({ id: 'b', von: new Date(2026, 11, 13, 9).toISOString(), bis: new Date(2026, 11, 15, 9).toISOString() })
+    expect(termineAmTag('2026-12-14', [a, b]).map((x) => x.id)).toEqual(['b', 'a'])
+    expect(termineAmTag('2026-12-15', [a, b]).map((x) => x.id)).toEqual(['b'])
+    expect(termineAmTag('2026-12-16', [a, b])).toEqual([])
+  })
+  it('nächste Termine: nur nicht beendete, sortiert, begrenzt', () => {
+    const jetzt = new Date(2026, 11, 14, 19)
+    const alt = t({ id: 'alt', von: new Date(2026, 11, 1, 9).toISOString(), bis: new Date(2026, 11, 1, 10).toISOString() })
+    const laufend = t({ id: 'laufend' })
+    const spaeter = t({ id: 'spaeter', von: new Date(2026, 11, 20, 9).toISOString(), bis: new Date(2026, 11, 20, 10).toISOString() })
+    expect(naechsteTermine([spaeter, alt, laufend], jetzt).map((x) => x.id)).toEqual(['laufend', 'spaeter'])
+    expect(naechsteTermine([spaeter, laufend], jetzt, 1)).toHaveLength(1)
+  })
+  it('Überschneidung mit Reservierungen betroffener Geräte', () => {
+    const res = r({ geraetId: 'g1', von: new Date(2026, 11, 14, 19).toISOString(), bis: new Date(2026, 11, 14, 22).toISOString() })
+    expect(terminUeberschneidungen(t({ geraetIds: ['g1'] }), [res], [])).toHaveLength(1)
+    expect(terminUeberschneidungen(t({ geraetIds: ['g2'] }), [res], [])).toHaveLength(0)
+    expect(terminUeberschneidungen(t({}), [res], [])).toHaveLength(0)
+    expect(terminUeberschneidungen(t({ geraetIds: ['g1'] }), [{ ...res, status: 'abgelehnt' }], [])).toHaveLength(0)
+  })
+  it('Zeittext', () => {
+    expect(terminZeitText(t({}))).toMatch(/18:00 – 20:00/)
+    expect(terminZeitText({ ...ganztaegigZeitraum('2026-12-14', '2026-12-14'), ganztaegig: true })).toMatch(/ganztägig/)
   })
 })

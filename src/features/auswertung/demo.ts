@@ -13,6 +13,7 @@ import type {
   Pilot,
   Position,
   Rolle,
+  Termin,
   WartungsPruefung,
 } from '../../db/types'
 import { CHECKLISTE_V9 } from '../../templates/checkliste_v9'
@@ -21,7 +22,7 @@ import { DEMO_UNTERSCHRIFT_PNG } from './demoUnterschrift'
 
 /**
  * Demodaten für Präsentation und Tests: 3 Piloten (grün/gelb/rot nach Standard-Freigaberegeln),
- * 2 Geräte, 8 abgeschlossene Einsätze/Trainings der letzten Monate, Wartungsprüfungen, Mängel.
+ * 2 Geräte, 8 abgeschlossene Einsätze/Trainings der letzten Monate, Wartungsprüfungen, Mängel, kommende Termine.
  * Reine Funktion – alle Zeitpunkte relativ zu `heute`.
  */
 export interface DemoDaten {
@@ -30,6 +31,7 @@ export interface DemoDaten {
   einsaetze: Einsatz[]
   wartungen: WartungsPruefung[]
   maengel: Mangel[]
+  termine: Termin[]
 }
 
 const TAG = 86400000
@@ -145,6 +147,10 @@ export function erzeugeDemodaten(orgId: string, heute = new Date(), neueId: () =
     min: number
     pause?: number
     bemerkung?: string
+    /** Startpunkt dieses Flugs (Bezeichnung; Koordinaten = Einsatzposition + Versatz) */
+    startpunkt?: string
+    /** Pilotwechsel: nach `nachMin` Minuten fliegt `pilot` */
+    wechsel?: { pilot: Pilot; nachMin: number }
   }
   interface Plan {
     vorTagen: number
@@ -166,6 +172,8 @@ export function erzeugeDemodaten(orgId: string, heute = new Date(), neueId: () =
     anmerkungen?: string
     nachtrag?: string
     mangel?: string
+    /** protokollierte Administrator-Änderung nach Abschluss (Demo) */
+    aenderung?: string
   }
 
   const plaene: Plan[] = [
@@ -182,7 +190,7 @@ export function erzeugeDemodaten(orgId: string, heute = new Date(), neueId: () =
       hoehe: 50,
       fluege: [
         { pilot: huber, akku: 0, min: 18 },
-        { pilot: leitner, akku: 1, min: 21, pause: 10 },
+        { pilot: leitner, akku: 1, min: 21, pause: 10, wechsel: { pilot: huber, nachMin: 11 }, bemerkung: 'Pilotwechsel im Flug (Übung)' },
         { pilot: huber, akku: 2, min: 16, pause: 8 },
       ],
     },
@@ -199,8 +207,8 @@ export function erzeugeDemodaten(orgId: string, heute = new Date(), neueId: () =
       pos: { lat: 48.2391, lng: 15.5874, genauigkeit: 9 },
       hoehe: 80,
       fluege: [
-        { pilot: huber, akku: 0, min: 27, bemerkung: 'Suchraster Sektor A' },
-        { pilot: huber, akku: 1, min: 24, pause: 9, bemerkung: 'Sektor B – Wärmesignatur gefunden' },
+        { pilot: huber, akku: 0, min: 27, bemerkung: 'Suchraster Sektor A', startpunkt: 'Einsatzleitung' },
+        { pilot: huber, akku: 1, min: 24, pause: 9, bemerkung: 'Sektor B – Wärmesignatur gefunden', startpunkt: 'Einsatzabschnitt 1' },
       ],
       ereignisse: [
         { nachMin: 4, text: 'Freigabe Einsatzleiter für Suchflug erteilt', typ: 'meldung', bezug: '1' },
@@ -236,9 +244,10 @@ export function erzeugeDemodaten(orgId: string, heute = new Date(), neueId: () =
       pos: { lat: 48.2213, lng: 15.6411, genauigkeit: 7 },
       hoehe: 60,
       fluege: [
-        { pilot: huber, akku: 2, min: 25 },
-        { pilot: huber, akku: 3, min: 19, pause: 12, bemerkung: 'Nachkontrolle Glutnester' },
+        { pilot: huber, akku: 2, min: 25, startpunkt: 'Einsatzabschnitt 1' },
+        { pilot: huber, akku: 3, min: 19, pause: 12, bemerkung: 'Nachkontrolle Glutnester', startpunkt: 'Einsatzabschnitt 2' },
       ],
+      aenderung: 'Beschreibung für das Flugbuch präzisiert (Rückmeldung Einsatzleiter).',
       ereignisse: [{ nachMin: 30, text: 'Informationsweitergabe an EL über Ausbreitung Richtung Osten, Livebild an ELF' }],
     },
     {
@@ -271,8 +280,8 @@ export function erzeugeDemodaten(orgId: string, heute = new Date(), neueId: () =
       hoehe: 100,
       flugart: 'EVLOS',
       fluege: [
-        { pilot: leitner, akku: 0, min: 26 },
-        { pilot: leitner, akku: 1, min: 23, pause: 14 },
+        { pilot: leitner, akku: 0, min: 26, startpunkt: 'Einsatzleitung' },
+        { pilot: leitner, akku: 1, min: 23, pause: 14, startpunkt: 'Einsatzleitung' },
       ],
       ereignisse: [{ nachMin: 60, text: 'Fotos des Dammbereichs an Einsatzleitung übergeben' }],
     },
@@ -325,26 +334,24 @@ export function erzeugeDemodaten(orgId: string, heute = new Date(), neueId: () =
   for (const p of plaene) {
     const beginn = tagUm(p.vorTagen, p.h, p.m)
     let t = plusMin(beginn, 25)
-    const istM300 = p.geraet === hornisse1
     const fluege: Flug[] = p.fluege.map((f, i) => {
       t = plusMin(t, f.pause ?? 0)
       const start = t
       const landung = plusMin(start, f.min)
       t = landung
-      const voll = istM300 ? 52.6 : 17.2
-      const verbrauch = (istM300 ? 0.28 : 0.11) * f.min
+      const flugPos: Position = { lat: p.pos.lat + 0.0004 * (i + 1), lng: p.pos.lng - 0.0003 * (i + 1) }
       return {
         id: neueId(),
         nr: i + 1,
         pilotId: f.pilot.id,
         geraetId: p.geraet.id,
         akkuId: p.geraet.akkus[f.akku]?.id,
-        spannungVor: voll,
-        spannungNach: Math.round((voll - verbrauch) * 10) / 10,
         start: iso(start),
         landung: iso(landung),
         zwischencheck: i > 0,
         bemerkung: f.bemerkung,
+        ...(f.startpunkt ? { startpunkt: { bezeichnung: f.startpunkt, position: flugPos } } : {}),
+        ...(f.wechsel ? { pilotWechsel: [{ zeit: iso(plusMin(start, f.wechsel.nachMin)), pilotId: f.wechsel.pilot.id }] } : {}),
       }
     })
     const ende = t
@@ -365,7 +372,7 @@ export function erzeugeDemodaten(orgId: string, heute = new Date(), neueId: () =
       position: p.pos,
       geraetIds: [p.geraet.id],
       rechtsgrundlage: p.art === 'einsatz' ? 'specific_bos' : 'open',
-      openUnterkategorie: p.art === 'einsatz' ? undefined : istM300 ? 'A3' : 'A2',
+      openUnterkategorie: p.art === 'einsatz' ? undefined : p.geraet === hornisse1 ? 'A3' : 'A2',
       bescheidNr: p.art === 'einsatz' ? 'BOS-DEMO-2026/001' : undefined,
       flugart: p.flugart ?? 'VLOS',
       geplanteFlughoeheM: p.hoehe,
@@ -390,6 +397,9 @@ export function erzeugeDemodaten(orgId: string, heute = new Date(), neueId: () =
       anmerkungen: p.anmerkungen,
       unterschrift: { name: `${hauptpilot.dienstgrad} ${hauptpilot.vorname} ${hauptpilot.nachname}`, dataUrl: DEMO_UNTERSCHRIFT_PNG, zeit: iso(abgeschlossen) },
       abgeschlossenAm: iso(abgeschlossen),
+      aenderungen: p.aenderung
+        ? [{ id: neueId(), zeit: iso(plusMin(abgeschlossen, 60 * 26)), autor: 'HBI Josef Maier', kommentar: p.aenderung }]
+        : undefined,
       nachtraege: p.nachtrag ? [{ zeit: iso(plusMin(abgeschlossen, 60 * 20)), autor: 'HBI Josef Maier', text: p.nachtrag }] : undefined,
       erstelltAm: iso(beginn),
       geaendertAm: iso(abgeschlossen),
@@ -448,7 +458,31 @@ export function erzeugeDemodaten(orgId: string, heute = new Date(), neueId: () =
     }
   }
 
-  return { piloten, geraete, einsaetze, wartungen, maengel }
+  // ---------------------------------------------------------- Termine (kommende Übungen/Schulungen)
+  const terminTag = (n: number, h: number, dauerH: number) => {
+    const d = new Date(heute.getTime() + n * TAG)
+    d.setHours(h, 0, 0, 0)
+    return { von: iso(d), bis: iso(plusMin(d, dauerH * 60)) }
+  }
+  const termin = (titel: string, art: Termin['art'], n: number, h: number, dauerH: number, ort: string, beschreibung?: string): Termin => ({
+    id: neueId(),
+    orgId,
+    titel,
+    art,
+    ...terminTag(n, h, dauerH),
+    ort,
+    beschreibung,
+    erstelltVon: { name: 'HBI Josef Maier' },
+    erstelltAm: iso(tagUm(10, 9)),
+    geaendertAm: iso(tagUm(10, 9)),
+  })
+  const termine: Termin[] = [
+    termin('Übungsabend Drohnengruppe', 'uebung', 9, 18, 3, 'Übungsgelände beim Feuerwehrhaus', 'Suchübung mit Wärmebild'),
+    termin('Schulung Wärmebild/Thermografie', 'schulung', 21, 18, 3, 'Feuerwehrhaus – Schulungsraum'),
+    termin('Besprechung Drohnengruppe', 'besprechung', 33, 19, 2, 'Feuerwehrhaus'),
+  ]
+
+  return { piloten, geraete, einsaetze, wartungen, maengel, termine }
 }
 
 const TEXT_ANTWORT: Record<string, string> = {
@@ -511,13 +545,14 @@ export async function vorhandeneDaten(db: BosDb, orgId: string): Promise<number>
 /** Schreibt Demodaten in einer Transaktion (nur, wenn noch keine Daten existieren). */
 export async function demodatenLaden(db: BosDb, orgId: string, heute = new Date()): Promise<DemoDaten> {
   const d = erzeugeDemodaten(orgId, heute)
-  await db.transaction('rw', [db.piloten, db.geraete, db.einsaetze, db.wartungen, db.maengel], async () => {
+  await db.transaction('rw', [db.piloten, db.geraete, db.einsaetze, db.wartungen, db.maengel, db.termine], async () => {
     if ((await vorhandeneDaten(db, orgId)) > 0) throw new Error('Es sind bereits Daten vorhanden – Demodaten werden nicht geladen.')
     await db.piloten.bulkAdd(d.piloten)
     await db.geraete.bulkAdd(d.geraete)
     await db.einsaetze.bulkAdd(d.einsaetze)
     await db.wartungen.bulkAdd(d.wartungen)
     await db.maengel.bulkAdd(d.maengel)
+    await db.termine.bulkAdd(d.termine)
   })
   return d
 }

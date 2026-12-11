@@ -1,11 +1,11 @@
 import type { Einsatz, EinsatzArt, FreigabeRegeln, Geraet, Pilot, Qualifikation } from '../../db/types'
-import { alleFluege, pilotStatistik, pilotStatus, QUALIFIKATION_LABEL, type Ampel, type Summe } from '../../lib/stats'
+import { alleFluege, flugBeteiligte, pilotStatistik, pilotStatus, QUALIFIKATION_LABEL, type Ampel, type Summe } from '../../lib/stats'
 import type { PilotZeile } from './auswertung'
 
 /**
  * Flugstunden je Pilot (Auswertung, PDF „Flugstundennachweis“).
- * Maßgeblich ist immer `flug.pilotId` – nicht die Rollen des Einsatzes
- * (ein Einsatz kann mehrere Piloten haben, `rollen.weiterePiloten`).
+ * Maßgeblich sind die Piloten am Steuer des Flugs (`flug.pilotId` + `flug.pilotWechsel`) – nicht die Rollen
+ * des Einsatzes. Bei einem Pilotwechsel zählt die Flugzeit anteilig je Pilot, der Flug für jeden Beteiligten.
  */
 
 export interface PilotFlug {
@@ -14,7 +14,12 @@ export interface PilotFlug {
   /** ISO */
   start: string
   landung: string
+  /** Minuten dieses Piloten (bei Pilotwechsel nur sein Anteil) */
   minuten: number
+  /** Dauer des gesamten Flugs */
+  gesamtMinuten: number
+  /** Flug mit Pilotwechsel: `minuten` ist nur der Anteil */
+  geteilt: boolean
   art: EinsatzArt
   geraet: string
   ort: string
@@ -47,18 +52,22 @@ export function pilotSumme(zeilen: PilotZeile[]): SummenZeile {
 
 const geraetText = (g?: Geraet) => (g ? `${g.name}${g.registrierungsnummer ? ` (${g.registrierungsnummer})` : ''}` : 'unbekannt')
 
-/** Abgeschlossene Flüge (mit Landung) eines Piloten, chronologisch (älteste zuerst). */
+/** Abgeschlossene Flüge (mit Landung), an denen der Pilot beteiligt war, chronologisch (älteste zuerst). */
 export function pilotFluege(pilotId: string, einsaetze: Einsatz[], geraete: Geraet[]): PilotFlug[] {
   const gMap = new Map(geraete.map((g) => [g.id, g]))
   return alleFluege(einsaetze)
-    .filter((f) => f.pilotId === pilotId && !!f.landung)
-    .sort((a, b) => a.start.localeCompare(b.start))
-    .map((f) => ({
+    .filter((f) => !!f.landung)
+    .map((f) => ({ f, beteiligte: flugBeteiligte(f.flug ?? f) }))
+    .filter(({ beteiligte }) => beteiligte.some((b) => b.pilotId === pilotId))
+    .sort((a, b) => a.f.start.localeCompare(b.f.start))
+    .map(({ f, beteiligte }) => ({
       flugId: f.flugId,
       einsatzId: f.einsatz.id,
       start: f.start,
       landung: f.landung!,
-      minuten: f.minuten,
+      minuten: beteiligte.find((b) => b.pilotId === pilotId)!.minuten,
+      gesamtMinuten: f.minuten,
+      geteilt: beteiligte.length > 1,
       art: f.art,
       geraet: geraetText(gMap.get(f.geraetId)),
       ort: [f.einsatz.fluggebiet, f.einsatz.gemeinde].filter(Boolean).join(', '),

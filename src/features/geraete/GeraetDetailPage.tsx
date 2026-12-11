@@ -7,7 +7,7 @@ import type { Einsatz, Geraet, GeraetStatus, Pilot } from '../../db/types'
 import { Badge, Button, Card, Checkbox, EmptyState, Modal, NurAnsichtHinweis, PageHeader, Segmented, Stat, TextInput, cx } from '../../components/ui'
 import { formatStunden } from '../../lib/calc'
 import { fmtDatum, fmtZeit, fromDateInput, pilotName, toDateInput } from '../../lib/format'
-import { alleFluege, geraetStatistik } from '../../lib/stats'
+import { alleFluege, flugAbschnitte, geraetStatistik } from '../../lib/stats'
 import { useOrg } from '../../lib/useOrg'
 import { useDarf } from '../auth/kontext'
 import { teileMinuten, zuMinuten } from '../piloten/logic'
@@ -226,6 +226,11 @@ function Statistik({ geraet, einsaetze, piloten }: { geraet: Geraet; einsaetze: 
   const st = geraetStatistik(geraet, einsaetze)
   const fluege = alleFluege(einsaetze).filter((f) => f.geraetId === geraet.id)
   const pilot = (id: string) => pilotName(piloten.find((p) => p.id === id)) || 'unbekannt'
+  /** „A → B“ bei Pilotwechsel, sonst Name des Piloten */
+  const pilotText = (f: (typeof fluege)[number]) => {
+    const a = flugAbschnitte(f.flug ?? f)
+    return a.length > 1 ? a.map((x) => pilot(x.pilotId)).join(' → ') : pilot(f.pilotId)
+  }
   return (
     <Card title="Statistik">
       <div className="grid grid-cols-2 gap-3">
@@ -242,7 +247,7 @@ function Statistik({ geraet, einsaetze, piloten }: { geraet: Geraet; einsaetze: 
               <Link to={`/einsaetze/${f.einsatz.id}`} className="flex min-h-11 flex-wrap items-center gap-x-3 px-3 py-2 hover:bg-flaeche">
                 <span className="font-semibold tabular-nums">{fmtDatum(f.start)}</span>
                 <span className="text-sm tabular-nums text-gray-600">{fmtZeit(f.start)}</span>
-                <span className="min-w-0 flex-1 truncate text-sm">{pilot(f.pilotId)}</span>
+                <span className="min-w-0 flex-1 truncate text-sm">{pilotText(f)}</span>
                 <span className="font-semibold tabular-nums">{f.landung ? formatStunden(f.minuten) : 'läuft'}</span>
               </Link>
             </li>

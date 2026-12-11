@@ -1,14 +1,22 @@
 import type { Einsatz, EinsatzArt, Geraet, Pilot } from '../../db/types'
 import { pilotName } from '../../lib/format'
-import { alleFluege, type FlugZeile } from '../../lib/stats'
-import { einsatzleiterText, rolleName } from '../einsatz/logic/einsatz'
+import { alleFluege, flugBeteiligte, pilotwechselText, type FlugZeile } from '../../lib/stats'
+import { einsatzleiterText, einsatzPiloten, rolleName } from '../einsatz/logic/einsatz'
+import { startpunktText } from '../karte/startpunkt'
 
 /** Flugbuch v2 – Zeilen werden vollständig aus den Einsätzen abgeleitet. */
 
 export interface FlugbuchZeile extends FlugZeile {
   /** laufende Nummer im Flugbuch (chronologisch, ältester Flug = 1) */
   lfdNr: number
+  /** Pilot (bei Pilotwechsel: „A → B“) */
   pilot: string
+  /** alle Piloten am Steuer dieses Flugs (Pilot beim Start zuerst) */
+  pilotIds: string[]
+  /** „10:12 Pilot A → 10:25 Pilot B“, leer ohne Pilotwechsel */
+  pilotwechsel: string
+  /** Startpunkt: „Bezeichnung · Koordinaten“ */
+  startpunkt: string
   geraet: string
   einsatzort: string
   beschreibung: string
@@ -39,11 +47,18 @@ export function flugbuchZeilen(einsaetze: Einsatz[], piloten: Pilot[], geraete: 
   return fluege.map((f, i) => {
     const e = f.einsatz
     const flug = e.fluege.find((x) => x.id === f.flugId)
-    const p = pm.get(f.pilotId)
+    const name = (id: string) => {
+      const p = pm.get(id)
+      return p ? pilotName(p) : rolleName(einsatzPiloten(e).find((r) => r.pilotId === id)) || rolleName(e.rollen.pilot)
+    }
+    const beteiligte = flug ? flugBeteiligte(flug).map((b) => b.pilotId) : [f.pilotId]
     return {
       ...f,
       lfdNr: n - i,
-      pilot: p ? pilotName(p) : rolleName(e.rollen.pilot),
+      pilot: [...new Set(beteiligte.map(name))].join(' → '),
+      pilotIds: beteiligte,
+      pilotwechsel: flug ? pilotwechselText(flug, name, !!flug.landung) : '',
+      startpunkt: startpunktText(flug?.startpunkt),
       geraet: gm.get(f.geraetId)?.name ?? '',
       einsatzort: [e.fluggebiet, e.gemeinde].filter(Boolean).join(', '),
       beschreibung: e.beschreibung || e.grund || '',
@@ -59,10 +74,10 @@ export function filtereFlugbuch(zeilen: FlugbuchZeile[], f: FlugbuchFilter): Flu
     const d = lokalesDatum(z.start)
     if (f.von && d < f.von) return false
     if (f.bis && d > f.bis) return false
-    if (f.pilotId && z.pilotId !== f.pilotId) return false
+    if (f.pilotId && !z.pilotIds.includes(f.pilotId)) return false
     if (f.geraetId && z.geraetId !== f.geraetId) return false
     if (f.art && z.art !== f.art) return false
-    if (q && ![z.pilot, z.geraet, z.einsatzort, z.beschreibung, z.einsatzleiter, z.bemerkung].some((t) => t.toLowerCase().includes(q))) return false
+    if (q && ![z.pilot, z.startpunkt, z.geraet, z.einsatzort, z.beschreibung, z.einsatzleiter, z.bemerkung].some((t) => t.toLowerCase().includes(q))) return false
     return true
   })
 }

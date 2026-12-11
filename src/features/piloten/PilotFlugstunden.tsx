@@ -92,6 +92,7 @@ export function PilotFlugstunden({
                       {f.einsatz.fluggebiet ? ` · ${f.einsatz.fluggebiet}` : ''}
                     </span>
                     <span className="ml-auto font-semibold tabular-nums">{f.landung ? formatStunden(f.minuten) : 'läuft'}</span>
+                    {f.geteilt && f.landung && <span className="text-xs text-gray-600">Anteil von {formatStunden(f.gesamtMinuten)} (Pilotwechsel)</span>}
                   </Link>
                 </li>
               ))}

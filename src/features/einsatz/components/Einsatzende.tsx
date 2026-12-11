@@ -67,7 +67,7 @@ export function EinsatzendeSchritt({ einsatz, gesperrt }: { einsatz: Einsatz; ge
         </div>
       )}
 
-      {!gesperrt && einsatz.status !== 'nachbereitung' && !laeuft && (
+      {!gesperrt && (einsatz.status === 'vorbereitung' || einsatz.status === 'laufend') && !laeuft && (
         <div className="mt-3">
           <Button variant="secondary" onClick={() => void aendereEinsatz(einsatz.id, nachbereitungWennMoeglich)}>
             Flugbetrieb beenden → Nachbereitung

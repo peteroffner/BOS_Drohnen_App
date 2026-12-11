@@ -1,21 +1,27 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { CalendarPlus, ChevronLeft, ChevronRight, Handshake, Pencil, RotateCcw, Trash2, X } from 'lucide-react'
+import { CalendarPlus, CalendarRange, ChevronLeft, ChevronRight, Handshake, Pencil, RotateCcw, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { db, jetzt, neueId } from '../../db/db'
-import type { Ausleihe, Geraet, Reservierung } from '../../db/types'
+import type { Ausleihe, Geraet, Reservierung, Termin, TerminArt } from '../../db/types'
 import { Badge, Button, Card, EmptyState, Modal, NurAnsichtHinweis, PageHeader, Segmented, Select, TextArea, TextInput, cx } from '../../components/ui'
 import { fmtDatum, fromLocalInput, toLocalInput } from '../../lib/format'
 import { useOrg } from '../../lib/useOrg'
 import { useDarf, useMitgliedschaft } from '../auth/kontext'
 import { AusgabeModal } from '../geraete/GeraetVerleih'
+import { TerminModal } from './TerminDialog'
 import {
   amTag,
   antragFehler,
   anzeigeStatus,
   ausleiheVorlage,
   monatsTage,
+  naechsteTermine,
   STATUS_LABEL,
+  termineAmTag,
+  terminZeitText,
+  TERMIN_ARTEN,
+  TERMIN_ART_LABEL,
   ueberschneidungen,
   ZWECK_LABEL,
   zeitraumText,
@@ -42,30 +48,54 @@ const RAND: Record<AnzeigeStatus, string> = {
   storniert: 'border-l-4 border-l-linie',
 }
 
-type Daten = { reservierungen: Reservierung[]; ausleihen: Ausleihe[]; geraete: Geraet[] }
+/** Termine: je Art eine eigene Farbe (in Helligkeit und Form von den Reservierungs-Statusfarben unterscheidbar) */
+const TERMIN_BALKEN: Record<TerminArt, string> = {
+  uebung: 'bg-rot-700 text-white border border-rot-900',
+  schulung: 'bg-rot-100 text-rot-900 border border-rot-500',
+  besprechung: 'bg-anthrazit text-white border border-dunkel',
+  wartung: 'bg-white text-anthrazit border-2 border-anthrazit',
+  sonstiges: 'bg-flaeche text-rot-800 border border-rot-200',
+}
+const TERMIN_RAND: Record<TerminArt, string> = {
+  uebung: 'border-l-4 border-l-rot-700',
+  schulung: 'border-l-4 border-l-rot-500',
+  besprechung: 'border-l-4 border-l-anthrazit',
+  wartung: 'border-l-4 border-l-dunkel',
+  sonstiges: 'border-l-4 border-l-rot-200',
+}
 
-export function ReservierungenPage() {
+export type KalenderDaten = { reservierungen: Reservierung[]; ausleihen: Ausleihe[]; geraete: Geraet[]; termine: Termin[] }
+type Daten = KalenderDaten
+type Sicht = 'alle' | 'termine' | 'reservierungen'
+
+export function KalenderPage() {
   const org = useOrg()
   const daten = useLiveQuery(async (): Promise<Daten | undefined> => {
     if (!org) return undefined
-    const [reservierungen, ausleihen, geraete] = await Promise.all([
+    const [reservierungen, termine, ausleihen, geraete] = await Promise.all([
       db.reservierungen.where('orgId').equals(org.id).toArray(),
+      db.termine.where('orgId').equals(org.id).toArray(),
       db.ausleihen.where('orgId').equals(org.id).toArray(),
       db.geraete.where('orgId').equals(org.id).toArray(),
     ])
-    return { reservierungen, ausleihen, geraete: geraete.sort((a, b) => a.name.localeCompare(b.name, 'de-AT', { numeric: true })) }
+    return { reservierungen, termine, ausleihen, geraete: geraete.sort((a, b) => a.name.localeCompare(b.name, 'de-AT', { numeric: true })) }
   }, [org?.id])
   const darfBeantragen = useDarf('reservierung.beantragen')
+  const darfTermine = useDarf('termin.verwalten')
   const [heute] = useState(() => new Date())
   const [monat, setMonat] = useState({ j: heute.getFullYear(), m: heute.getMonth() })
   const [geraetFilter, setGeraetFilter] = useState('')
   const [ansicht, setAnsicht] = useState<'kalender' | 'liste'>('kalender')
   const [tag, setTag] = useState<string>()
   const [antrag, setAntrag] = useState<Reservierung | null>(null)
+  const [termin, setTermin] = useState<Termin | null>(null)
+  const [sicht, setSicht] = useState<Sicht>('alle')
 
   if (!org || !daten) return null
   const { ausleihen, geraete } = daten
-  const liste = daten.reservierungen.filter((r) => !geraetFilter || r.geraetId === geraetFilter)
+  const liste = sicht === 'termine' ? [] : daten.reservierungen.filter((r) => !geraetFilter || r.geraetId === geraetFilter)
+  // Termine ohne Geräteangabe gelten für alle Geräte
+  const termine = sicht === 'reservierungen' ? [] : daten.termine.filter((t) => !geraetFilter || !t.geraetIds?.length || t.geraetIds.includes(geraetFilter))
   const gName = (id: string) => geraete.find((g) => g.id === id)?.name ?? 'Gerät'
 
   const neuerAntrag = (datum?: string) => {
@@ -84,24 +114,57 @@ export function ReservierungenPage() {
       geaendertAm: '',
     })
   }
+  const neuerTermin = (datum?: string) => {
+    const basis = datum ? new Date(`${datum}T18:00`) : new Date(heute.getFullYear(), heute.getMonth(), heute.getDate() + 1, 18)
+    setTermin({
+      id: '',
+      orgId: org.id,
+      titel: '',
+      art: 'uebung',
+      von: basis.toISOString(),
+      bis: new Date(basis.getTime() + 2 * 3600000).toISOString(),
+      erstelltVon: { name: '' },
+      erstelltAm: '',
+      geaendertAm: '',
+    })
+  }
   const blaettern = (d: number) => setMonat(({ j, m }) => ({ j: m + d < 0 ? j - 1 : m + d > 11 ? j + 1 : j, m: (m + d + 12) % 12 }))
 
   return (
     <>
       <PageHeader
-        title="Reservierungen"
-        subtitle="Geräte für Übungen, Ausbildung und Wartung reservieren – Anträge gibt der Administrator frei."
+        title="Kalender"
+        subtitle="Termine und Geräte-Reservierungen – Anträge gibt der Administrator frei."
         actions={
-          darfBeantragen && (
-            <Button icon={<CalendarPlus size={20} />} onClick={() => neuerAntrag(tag)} disabled={geraete.length === 0}>
-              Neuer Antrag
-            </Button>
-          )
+          <>
+            {darfTermine && (
+              <Button variant="secondary" icon={<CalendarRange size={20} />} onClick={() => neuerTermin(tag)}>
+                Neuer Termin
+              </Button>
+            )}
+            {darfBeantragen && (
+              <Button icon={<CalendarPlus size={20} />} onClick={() => neuerAntrag(tag)} disabled={geraete.length === 0}>
+                Neuer Antrag
+              </Button>
+            )}
+          </>
         }
       />
       {!darfBeantragen && <NurAnsichtHinweis className="mb-3" text="Anträge stellen Sachbearbeiter Drohne und Administratoren – nur Ansicht." />}
 
+      {!darfTermine && <NurAnsichtHinweis className="mb-3" text="Termine legen Sachbearbeiter Drohne und Administratoren an – nur Ansicht." />}
+
       <div className="mb-4 flex flex-wrap items-end gap-3">
+        <Segmented
+          label="Anzeigen"
+          value={sicht}
+          onChange={setSicht}
+          options={[
+            { value: 'alle', label: 'Alle' },
+            { value: 'termine', label: 'Termine' },
+            { value: 'reservierungen', label: 'Reservierungen' },
+          ]}
+        />
         <Select
           className="w-56"
           label="Gerät"
@@ -110,7 +173,7 @@ export function ReservierungenPage() {
           placeholder="Alle Geräte"
           options={geraete.map((g) => ({ value: g.id, label: g.name }))}
         />
-        <Legende />
+        <Legende sicht={sicht} />
         <div className="w-full md:hidden">
           <Segmented
             value={ansicht}
@@ -130,6 +193,7 @@ export function ReservierungenPage() {
             m={monat.m}
             heute={heute}
             liste={liste}
+            termine={termine}
             ausleihen={ausleihen}
             gName={gName}
             gewaehlt={tag}
@@ -141,17 +205,27 @@ export function ReservierungenPage() {
               className="mt-4"
               title={new Date(`${tag}T12:00`).toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' })}
               actions={
-                darfBeantragen && (
-                  <Button size="sm" variant="secondary" onClick={() => neuerAntrag(tag)}>
-                    Antrag für diesen Tag
-                  </Button>
-                )
+                <>
+                  {darfTermine && (
+                    <Button size="sm" variant="secondary" onClick={() => neuerTermin(tag)}>
+                      Termin für diesen Tag
+                    </Button>
+                  )}
+                  {darfBeantragen && (
+                    <Button size="sm" variant="secondary" onClick={() => neuerAntrag(tag)}>
+                      Antrag für diesen Tag
+                    </Button>
+                  )}
+                </>
               }
             >
-              {amTag(tag, liste).length === 0 ? (
-                <p className="text-sm text-gray-600">Keine Reservierungen an diesem Tag.</p>
+              {amTag(tag, liste).length + termineAmTag(tag, termine).length === 0 ? (
+                <p className="text-sm text-gray-600">Keine Termine oder Reservierungen an diesem Tag.</p>
               ) : (
                 <ul className="flex flex-col gap-2">
+                  {termineAmTag(tag, termine).map((t) => (
+                    <TerminZeile key={t.id} t={t} gName={gName} onBearbeiten={darfTermine ? setTermin : undefined} />
+                  ))}
                   {amTag(tag, liste).map((r) => (
                     <ReservierungZeile key={r.id} r={r} daten={daten} gName={gName} onBearbeiten={setAntrag} />
                   ))}
@@ -161,26 +235,44 @@ export function ReservierungenPage() {
           )}
         </div>
         <div className={cx('flex min-w-0 flex-[2_1_340px] flex-col gap-4', ansicht === 'kalender' && 'hidden md:flex')}>
-          <Liste liste={liste} daten={daten} gName={gName} heute={heute} onBearbeiten={setAntrag} />
+          {sicht !== 'reservierungen' && <NaechsteTermine termine={termine} gName={gName} heute={heute} onBearbeiten={darfTermine ? setTermin : undefined} />}
+          {sicht !== 'termine' && <Liste liste={liste} daten={daten} gName={gName} heute={heute} onBearbeiten={setAntrag} />}
         </div>
       </div>
 
+      {termin && <TerminModal start={termin} daten={daten} onClose={() => setTermin(null)} />}
       {antrag && <AntragModal start={antrag} daten={daten} onClose={() => setAntrag(null)} />}
     </>
   )
 }
 
-function Legende() {
+function Legende({ sicht }: { sicht: Sicht }) {
   const eintraege: AnzeigeStatus[] = ['genehmigt', 'beantragt', 'ausgegeben', 'abgelehnt']
   return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-2 text-sm md:ml-auto" aria-label="Legende">
-      {eintraege.map((s) => (
-        <li key={s} className="flex items-center gap-1.5">
-          <span className={cx('inline-block h-3 w-5 rounded-sm', BALKEN[s])} aria-hidden />
-          {s === 'abgelehnt' ? 'abgelehnt / storniert' : STATUS_LABEL[s]}
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-1 pb-2 text-sm md:ml-auto md:items-end" aria-label="Legende">
+      {sicht !== 'termine' && (
+        <ul className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <li className="font-semibold text-gray-600">Reservierungen:</li>
+          {eintraege.map((s) => (
+            <li key={s} className="flex items-center gap-1.5">
+              <span className={cx('inline-block h-3 w-5 rounded-full', BALKEN[s])} aria-hidden />
+              {s === 'abgelehnt' ? 'abgelehnt / storniert' : STATUS_LABEL[s]}
+            </li>
+          ))}
+        </ul>
+      )}
+      {sicht !== 'reservierungen' && (
+        <ul className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <li className="font-semibold text-gray-600">Termine:</li>
+          {TERMIN_ARTEN.map((a) => (
+            <li key={a} className="flex items-center gap-1.5">
+              <span className={cx('inline-block h-3 w-3 rounded-[2px]', TERMIN_BALKEN[a])} aria-hidden />
+              {TERMIN_ART_LABEL[a]}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -189,6 +281,7 @@ function Kalender({
   m,
   heute,
   liste,
+  termine,
   ausleihen,
   gName,
   gewaehlt,
@@ -199,6 +292,7 @@ function Kalender({
   m: number
   heute: Date
   liste: Reservierung[]
+  termine: Termin[]
   ausleihen: Ausleihe[]
   gName: (id: string) => string
   gewaehlt?: string
@@ -225,6 +319,8 @@ function Kalender({
       <div className="grid grid-cols-7">
         {tage.map((t) => {
           const rs = amTag(t.datum, liste)
+          const ts = termineAmTag(t.datum, termine)
+          const anzahl = rs.length + ts.length
           const aktiv = rs.filter((r) => !['abgelehnt', 'storniert'].includes(anzeigeStatus(r, ausleihen)))
           return (
             <button
@@ -232,7 +328,7 @@ function Kalender({
               type="button"
               onClick={() => onTag(t.datum)}
               aria-pressed={gewaehlt === t.datum}
-              aria-label={`${t.tag}. ${rs.length ? `${rs.length} Reservierung(en)` : 'frei'}`}
+              aria-label={`${t.tag}. ${ts.length ? `${ts.length} Termin(e)` : ''}${ts.length && rs.length ? ', ' : ''}${rs.length ? `${rs.length} Reservierung(en)` : ''}${anzahl ? '' : 'frei'}`}
               className={cx(
                 'flex min-h-14 min-w-0 flex-col items-stretch border-b border-r border-flaeche p-1 text-left align-top md:min-h-24',
                 !t.imMonat && 'bg-flaeche text-gray-400',
@@ -243,24 +339,75 @@ function Kalender({
               <span className={cx('self-start px-1 text-sm font-semibold', t.heute && 'rounded-full bg-rot-700 text-white')}>{t.tag}</span>
               {/* Handy: Punkte */}
               <span className="mt-1 flex flex-wrap justify-center gap-0.5 md:hidden" aria-hidden>
-                {aktiv.slice(0, 4).map((r) => (
+                {ts.slice(0, 3).map((x) => (
+                  <span key={x.id} className={cx('h-2.5 w-2.5 rounded-[2px]', TERMIN_BALKEN[x.art])} />
+                ))}
+                {aktiv.slice(0, 4 - Math.min(ts.length, 3)).map((r) => (
                   <span key={r.id} className={cx('h-2 w-2 rounded-full', BALKEN[anzeigeStatus(r, ausleihen)])} />
                 ))}
               </span>
               {/* PC: Balken */}
               <span className="hidden flex-col gap-0.5 md:flex">
-                {rs.slice(0, 3).map((r) => (
-                  <span key={r.id} className={cx('truncate rounded px-1.5 py-0.5 text-[11px] leading-tight', BALKEN[anzeigeStatus(r, ausleihen)])}>
+                {ts.slice(0, 3).map((x) => (
+                  <span key={x.id} className={cx('truncate rounded-[3px] px-1.5 py-0.5 text-[11px] font-semibold leading-tight', TERMIN_BALKEN[x.art])}>
+                    {x.titel}
+                  </span>
+                ))}
+                {rs.slice(0, Math.max(0, 3 - ts.length)).map((r) => (
+                  <span key={r.id} className={cx('truncate rounded-full px-1.5 py-0.5 text-[11px] leading-tight', BALKEN[anzeigeStatus(r, ausleihen)])}>
                     {gName(r.geraetId)} · {r.organisation || ZWECK_LABEL[r.zweck]}
                   </span>
                 ))}
-                {rs.length > 3 && <span className="text-[11px] text-gray-600">+{rs.length - 3} weitere</span>}
+                {anzahl > 3 && <span className="text-[11px] text-gray-600">+{anzahl - 3} weitere</span>}
               </span>
             </button>
           )
         })}
       </div>
     </section>
+  )
+}
+
+function TerminZeile({ t, gName, onBearbeiten }: { t: Termin; gName: (id: string) => string; onBearbeiten?: (t: Termin) => void }) {
+  return (
+    <li className={cx('rounded-md border border-linie bg-white p-3', TERMIN_RAND[t.art])}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-semibold">{t.titel}</div>
+          <div className="text-sm text-gray-600">
+            {terminZeitText(t)}
+            {t.ort ? ` · ${t.ort}` : ''}
+          </div>
+        </div>
+        <span className={cx('rounded-[4px] px-2.5 py-0.5 text-xs font-bold', TERMIN_BALKEN[t.art])}>{TERMIN_ART_LABEL[t.art]}</span>
+      </div>
+      {t.beschreibung && <p className="mt-1 whitespace-pre-line text-sm">{t.beschreibung}</p>}
+      {!!t.geraetIds?.length && <p className="mt-1 text-xs text-gray-600">Geräte: {t.geraetIds.map(gName).join(', ')}</p>}
+      {onBearbeiten && (
+        <div className="mt-2">
+          <Button size="sm" variant="secondary" className="min-h-11" icon={<Pencil size={16} />} onClick={() => onBearbeiten(t)}>
+            Bearbeiten
+          </Button>
+        </div>
+      )}
+    </li>
+  )
+}
+
+function NaechsteTermine({ termine, gName, heute, onBearbeiten }: { termine: Termin[]; gName: (id: string) => string; heute: Date; onBearbeiten?: (t: Termin) => void }) {
+  const n = naechsteTermine(termine, heute)
+  return (
+    <Card title={`Nächste Termine (${n.length})`}>
+      {n.length === 0 ? (
+        <p className="text-sm text-gray-600">Keine anstehenden Termine.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {n.map((t) => (
+            <TerminZeile key={t.id} t={t} gName={gName} onBearbeiten={onBearbeiten} />
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }
 

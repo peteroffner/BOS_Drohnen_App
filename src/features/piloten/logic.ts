@@ -1,5 +1,5 @@
 import type { Anhang, Einsatz, ID, Pilot } from '../../db/types'
-import { alleFluege, type FlugZeile, type PilotStatistik, type PilotStatus } from '../../lib/stats'
+import { alleFluege, flugBeteiligte, pilotAnteil, type FlugZeile, type PilotStatistik, type PilotStatus } from '../../lib/stats'
 
 /** Reine Logik der Pilotenverwaltung (ohne React/DB, testbar). */
 
@@ -16,19 +16,29 @@ export function gueltigkeit(gueltigBis: string | undefined, heute = new Date(), 
   return 'gueltig'
 }
 
-/** Kommt der Pilot in einem Flug oder einer Einsatzrolle vor? Dann darf er nicht gelöscht werden. */
+/** Kommt der Pilot in einem Flug (auch als Pilotwechsel) oder einer Einsatzrolle vor? Dann darf er nicht gelöscht werden. */
 export function pilotVerwendet(pilotId: ID, einsaetze: Einsatz[]): boolean {
   return einsaetze.some((e) => {
-    if (e.fluege.some((f) => f.pilotId === pilotId)) return true
+    if (e.fluege.some((f) => f.pilotId === pilotId || (f.pilotWechsel ?? []).some((w) => w.pilotId === pilotId))) return true
     const r = e.rollen ?? {}
     const rollen = [r.gesamtEinsatzleiter, r.teamleiter, r.abschnittsleiter, r.pilot, ...(r.luftraumbeobachter ?? [])]
     return rollen.some((x) => x?.pilotId === pilotId)
   })
 }
 
-/** Flüge eines Piloten, neueste zuerst. */
-export function fluegeVonPilot(pilotId: ID, einsaetze: Einsatz[]): FlugZeile[] {
-  return alleFluege(einsaetze).filter((f) => f.pilotId === pilotId)
+/** Flug eines Piloten: `minuten` = sein Anteil (bei Pilotwechsel), `gesamtMinuten` = ganzer Flug */
+export type PilotFlugZeile = FlugZeile & { gesamtMinuten: number; geteilt: boolean }
+
+/** Flüge, an denen der Pilot beteiligt war (auch nur anteilig per Pilotwechsel), neueste zuerst. */
+export function fluegeVonPilot(pilotId: ID, einsaetze: Einsatz[]): PilotFlugZeile[] {
+  const out: PilotFlugZeile[] = []
+  for (const f of alleFluege(einsaetze)) {
+    const quelle = f.flug ?? f
+    const anteil = pilotAnteil(quelle, pilotId)
+    if (!anteil.beteiligt) continue
+    out.push({ ...f, minuten: f.landung ? anteil.minuten : 0, gesamtMinuten: f.minuten, geteilt: flugBeteiligte(quelle).length > 1 })
+  }
+  return out
 }
 
 export interface PilotZeile {

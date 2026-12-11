@@ -3,6 +3,8 @@ import { db } from '../../../db/db'
 import type { ChecklistAntwort, ChecklistItem, ChecklistSektion, ChecklistVorlage, Einsatz, Geraet, Organisation, Pilot, Rolle } from '../../../db/types'
 import { abstandsKurztext, abstandsModus, abstandsRegel, dauerMinuten, formatStunden, sicherheitsabstaende } from '../../../lib/calc'
 import { fmtDatum, fmtDatumZeit, fmtZeit, pilotName } from '../../../lib/format'
+import { pilotwechselText } from '../../../lib/stats'
+import { startpunktText } from '../../karte/startpunkt'
 import { alleItems, VORLAGEN } from '../../../templates/checkliste_v9'
 import { UNTERSCHRIFT_ROLLE_LABEL, unterschriftFuer, unterschriftSlots, weitereUnterschriften, zeigeUnterschriftSlots } from '../../einsatz/logic/abschluss'
 import { RECHTSGRUNDLAGE_LABEL } from '../../einsatz/logic/einsatz'
@@ -242,7 +244,7 @@ export function einsatzPdfDoc({ einsatz: e, org, piloten, geraete, vorlage }: Ei
       ['Beschreibung (Flugbuch)', e.beschreibung],
       ['Bezeichnung Fluggebiet', e.fluggebiet],
       ['Gemeindegebiet', e.gemeinde],
-      ['Startpunkt (GPS)', e.position ? `${e.position.lat.toFixed(5)}, ${e.position.lng.toFixed(5)}${e.position.genauigkeit ? ` (± ${Math.round(e.position.genauigkeit)} m)` : ''}` : undefined],
+      ['Einsatzposition (GPS)', e.position ? `${e.position.lat.toFixed(5)}, ${e.position.lng.toFixed(5)}${e.position.genauigkeit ? ` (± ${Math.round(e.position.genauigkeit)} m)` : ''}` : undefined],
       [
         'Fluggerät(e)',
         e.geraetIds.length
@@ -337,29 +339,42 @@ export function einsatzPdfDoc({ einsatz: e, org, piloten, geraete, vorlage }: Ei
   const fluege = [...(e.fluege ?? [])].sort((a, b) => a.nr - b.nr)
   if (fluege.length) {
     const summe = fluege.reduce((s, f) => s + dauerMinuten(f.start, f.landung), 0)
+    // Akkuspannung wird nicht mehr erfasst – Spalte nur, wenn alte Flüge Werte haben
+    const spannung = fluege.some((f) => f.spannungVor != null || f.spannungNach != null)
+    const pName = (id: string) => pilotName(pMap.get(id)) || rolle((e.rollen?.weiterePiloten ?? []).concat(e.rollen?.pilot ?? []).find((r) => r.pilotId === id)) || rolle(e.rollen?.pilot)
+    const kopf = ['Nr.', 'Pilot', 'Gerät', 'Akku', ...(spannung ? ['Spannung vor / nach'] : []), 'Start', 'Landung', 'Dauer', 'Zw.-Check', 'Startpunkt', 'Bemerkung']
+    const widths: (number | string)[] = [18, 80, 55, 28, ...(spannung ? [55] : []), 32, 38, 34, 32, 70, '*']
+    const dauerIdx = kopf.indexOf('Dauer')
     inhalt.push(
       tabelle(
-        ['Nr.', 'Pilot', 'Gerät', 'Akku', 'Spannung vor / nach', 'Start', 'Landung', 'Dauer', 'Zw.-Check', 'Bemerkung'],
+        kopf,
         [
           ...fluege.map((f): TableCell[] => {
             const g = gMap.get(f.geraetId)
             const akku = g?.akkus.find((a) => a.id === f.akkuId)
+            const wechsel = pilotwechselText(f, pName, true)
             return [
               String(f.nr),
-              pilotName(pMap.get(f.pilotId)),
+              wechsel ? { stack: [pName(f.pilotId), { text: `Wechsel: ${wechsel}`, fontSize: 6.5, color: PDF_FARBE.grau }] } : pName(f.pilotId),
               g?.name ?? '',
               akku?.nummer ?? '',
-              f.spannungVor != null || f.spannungNach != null ? `${f.spannungVor?.toLocaleString('de-AT') ?? '–'} V / ${f.spannungNach?.toLocaleString('de-AT') ?? '–'} V` : '',
+              ...(spannung ? [f.spannungVor != null || f.spannungNach != null ? `${f.spannungVor?.toLocaleString('de-AT') ?? '–'} V / ${f.spannungNach?.toLocaleString('de-AT') ?? '–'} V` : ''] : []),
               fmtZeit(f.start),
               f.landung ? fmtZeit(f.landung) : 'läuft',
               f.landung ? formatStunden(dauerMinuten(f.start, f.landung)) : '',
               f.zwischencheck ? 'ja' : 'nein',
+              startpunktText(f.startpunkt),
               f.bemerkung ?? '',
             ]
           }),
-          [{ text: 'Summe', colSpan: 7, bold: true, alignment: 'right' }, '', '', '', '', '', '', { text: formatStunden(summe), bold: true }, '', ''],
+          [
+            { text: 'Summe', colSpan: dauerIdx, bold: true, alignment: 'right' },
+            ...Array<string>(dauerIdx - 1).fill(''),
+            { text: formatStunden(summe), bold: true },
+            ...Array<string>(kopf.length - dauerIdx - 1).fill(''),
+          ],
         ],
-        [18, 80, 55, 28, 55, 32, 38, 34, 32, '*'],
+        widths,
       ),
     )
   } else inhalt.push({ text: 'keine Flüge erfasst', color: PDF_FARBE.grau })
@@ -414,6 +429,12 @@ export function einsatzPdfDoc({ einsatz: e, org, piloten, geraete, vorlage }: Ei
     for (let i = 0; i < felder.length; i += 2) zeilen.push({ unbreakable: true, stack: [{ columns: [felder[i], felder[i + 1] ?? { text: '' }], columnGap: 20, margin: [0, 0, 0, 8] }] })
     inhalt.push(...zeilen)
   } else inhalt.push({ text: 'nicht unterschrieben', color: PDF_FARBE.grau })
+
+  // Änderungen nach Abschluss (Administrator, append-only)
+  if (e.aenderungen?.length) {
+    inhalt.push(h2('Änderungen nach Abschluss'))
+    inhalt.push(tabelle(['Zeit', 'Autor', 'Änderung / Begründung'], [...e.aenderungen].sort((a, b) => a.zeit.localeCompare(b.zeit)).map((a) => [fmtDatumZeit(a.zeit), a.autor, a.kommentar]), [70, 90, '*']))
+  }
 
   // Nachträge
   if (e.nachtraege?.length) {

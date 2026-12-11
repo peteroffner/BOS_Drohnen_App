@@ -108,3 +108,62 @@ describe('einsatzPdfDoc – neue Felder', () => {
     expect(texte(doc.content).join('\n')).toContain('Flugeinsatzstellen informieren')
   })
 })
+
+describe('einsatzPdfDoc – Startpunkt, Pilotwechsel, Spannung, Änderungen', () => {
+  const flug = (extra: Record<string, unknown> = {}) => ({
+    id: 'f1',
+    nr: 1,
+    pilotId: 'p1',
+    geraetId: 'g1',
+    start: '2026-11-20T10:00:00.000Z',
+    landung: '2026-11-20T10:30:00.000Z',
+    zwischencheck: false,
+    ...extra,
+  })
+  /** Tabellen der Dokumentdefinition: jede Zeile muss so viele Zellen wie Spalten haben (pdfmake) */
+  const tabellen = (x: unknown, out: { widths: unknown[]; body: unknown[][] }[] = []) => {
+    if (Array.isArray(x)) x.forEach((y) => tabellen(y, out))
+    else if (x && typeof x === 'object') {
+      const o = x as Record<string, unknown>
+      if (o.table) out.push(o.table as { widths: unknown[]; body: unknown[][] })
+      for (const v of Object.values(o)) if (v && typeof v === 'object') tabellen(v, out)
+    }
+    return out
+  }
+
+  it('Startpunkt je Flug, Pilotwechsel mit Minuten; keine Spannungsspalte ohne Werte', () => {
+    const e = einsatz({
+      fluege: [flug({ startpunkt: { bezeichnung: 'Einsatzabschnitt 1', position: { lat: 47.1, lng: 13.2 } }, pilotWechsel: [{ zeit: '2026-11-20T10:12:00.000Z', pilotId: 'p2' }] })],
+    })
+    const doc = einsatzPdfDoc({ einsatz: e, piloten: P, geraete: [] })
+    const t = texte(doc.content).join('\n')
+    expect(t).toContain('Einsatzabschnitt 1 · 47.10000, 13.20000')
+    expect(t).toMatch(/Wechsel: .*Markus Huber \(12 min\) → .*Lukas Pichler \(18 min\)/)
+    expect(t).not.toContain('Spannung vor / nach')
+    for (const tb of tabellen(doc.content)) for (const z of tb.body) expect(z).toHaveLength(tb.widths.length)
+  })
+
+  it('alte Spannungswerte werden weiter angezeigt', () => {
+    const e = einsatz({ fluege: [flug({ spannungVor: 25.2, spannungNach: 22.1 })] })
+    const doc = einsatzPdfDoc({ einsatz: e, piloten: P, geraete: [] })
+    const t = texte(doc.content).join('\n')
+    expect(t).toContain('Spannung vor / nach')
+    expect(t).toContain('25,2 V / 22,1 V')
+    for (const tb of tabellen(doc.content)) for (const z of tb.body) expect(z).toHaveLength(tb.widths.length)
+  })
+
+  it('Änderungen nach Abschluss, chronologisch', () => {
+    const e = einsatz({
+      status: 'abgeschlossen',
+      aenderungen: [
+        { id: 'a2', zeit: '2026-11-22T09:00:00.000Z', autor: 'Admin B', kommentar: 'Landezeit korrigiert' },
+        { id: 'a1', zeit: '2026-11-21T09:00:00.000Z', autor: 'Admin A', userId: 'u-geheim', kommentar: 'Pilot ergänzt' },
+      ],
+    })
+    const t = texte(einsatzPdfDoc({ einsatz: e, piloten: P, geraete: [] }).content).join('\n')
+    expect(t).toContain('Änderungen nach Abschluss')
+    expect(t.indexOf('Pilot ergänzt')).toBeLessThan(t.indexOf('Landezeit korrigiert'))
+    expect(t).not.toContain('u-geheim')
+    expect(texte(einsatzPdfDoc({ einsatz: einsatz(), piloten: P, geraete: [] }).content).join('\n')).not.toContain('Änderungen nach Abschluss')
+  })
+})

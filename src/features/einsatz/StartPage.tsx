@@ -1,19 +1,29 @@
-import { ClipboardList, Plus, TriangleAlert, Wrench } from 'lucide-react'
+import { ClipboardList, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import type { Geraet, Pilot } from '../../db/types'
-import { AmpelBadge, Badge, Card, EmptyState, Stat } from '../../components/ui'
-import { formatStunden } from '../../lib/calc'
-import { pilotName } from '../../lib/format'
-import { alleFluege, pilotStatus, type PilotStatus } from '../../lib/stats'
+import { Card, cx, EmptyState } from '../../components/ui'
 import { useOrg } from '../../lib/useOrg'
 import { useDarf } from '../auth/kontext'
+import { lokalesDatum } from '../reservierungen/logik'
+import { useAusleihen } from '../geraete/daten'
+import { useKalenderDaten } from '../start/daten'
+import { LaufendeEinsaetze } from '../start/LaufendeEinsaetze'
+import { begruessung, bereitschaft, hinweise, kalenderEintraege, kennzahlen, langesDatum, laufendeEinsaetze } from '../start/logik'
+import { Einsatzbereitschaft, HinweiseKarte, KennzahlenKarten, TermineKarte } from '../start/Sektionen'
 import { EinsatzZeile } from './components/EinsatzZeile'
 import { useEinsaetze, useGeraete, useMaengel, usePiloten } from './data'
-import { useAusleihen } from '../geraete/daten'
-import { ReservierungHinweise } from '../reservierungen/ReservierungHinweise'
-import { fmtDatum } from '../../lib/format'
-import { GERAET_STATUS_LABEL } from './logic/einsatz'
+import { laufenderFlug } from './logic/einsatz'
+
+function NeuerEinsatzButton({ className }: { className?: string }) {
+  return (
+    <Link
+      to="/einsaetze/neu"
+      className={cx('flex items-center justify-center gap-3 rounded-lg bg-rot-700 font-bold text-white shadow-sm hover:bg-rot-800 active:bg-rot-900', className)}
+    >
+      <Plus size={28} strokeWidth={3} aria-hidden /> Neuer Einsatz
+    </Link>
+  )
+}
 
 export function StartPage() {
   const org = useOrg()
@@ -23,112 +33,82 @@ export function StartPage() {
   const geraete = useGeraete(orgId)
   const maengel = useMaengel(orgId)
   const ausleihen = useAusleihen(orgId)
-  const [jahr] = useState(() => new Date().getFullYear())
+  const kalender = useKalenderDaten(orgId)
+  const [jetzt] = useState(() => new Date())
   const darfAnlegen = useDarf('einsatz.anlegen')
-  if (!org || !einsaetze || !piloten || !geraete || !maengel || !ausleihen) return null
+  const darfEntscheiden = useDarf('reservierung.entscheiden')
+  if (!org || !einsaetze || !piloten || !geraete || !maengel || !ausleihen || !kalender) return null
 
-  const sortiert = [...einsaetze].sort((a, b) => b.datum.localeCompare(a.datum))
-  const offen = sortiert.filter((e) => e.status !== 'abgeschlossen')
-  const letzte = sortiert.filter((e) => e.status === 'abgeschlossen').slice(0, 5)
-
-  const fluegeJahr = alleFluege(einsaetze).filter((f) => f.landung && new Date(f.start).getFullYear() === jahr)
-  const minutenJahr = fluegeJahr.reduce((s, f) => s + f.minuten, 0)
-  const einsaetzeJahr = einsaetze.filter((e) => new Date(e.datum).getFullYear() === jahr)
-
-  const pilotHinweise: { p: Pilot; s: PilotStatus }[] = piloten
-    .filter((p) => p.aktiv)
-    .map((p) => ({ p, s: pilotStatus(p, einsaetze, org.freigabeRegeln) }))
-    .filter((x) => x.s.ampel !== 'gruen')
-    .sort((a, b) => (a.s.ampel === b.s.ampel ? 0 : a.s.ampel === 'rot' ? -1 : 1))
-
-  const offenVerliehen = new Map(ausleihen.filter((a) => a.status === 'verliehen').map((a) => [a.geraetId, a]))
-  const geraetHinweise: { g: Geraet; offeneMaengel: number }[] = geraete
-    .map((g) => ({ g, offeneMaengel: maengel.filter((m) => m.geraetId === g.id && !m.behobenAm).length }))
-    .filter((x) => x.offeneMaengel > 0 || x.g.status !== 'einsatzbereit' || offenVerliehen.has(x.g.id))
+  const offen = laufendeEinsaetze(einsaetze)
+  const fluegeLaufen = offen.filter((e) => laufenderFlug(e)).length
+  const letzte = [...einsaetze]
+    .filter((e) => e.status === 'abgeschlossen')
+    .sort((a, b) => b.datum.localeCompare(a.datum))
+    .slice(0, 5)
+  const k = kennzahlen(einsaetze, jetzt)
+  const eintraege = kalenderEintraege(kalender.termine, kalender.reservierungen, ausleihen, geraete, jetzt)
+  const bereit = bereitschaft(geraete, einsaetze, ausleihen, maengel)
+  const liste = hinweise({
+    piloten,
+    einsaetze,
+    regeln: org.freigabeRegeln,
+    geraete,
+    maengel,
+    ausleihen,
+    reservierungen: kalender.reservierungen,
+    darfEntscheiden,
+    jetzt,
+  })
+  const bereiteGeraete = bereit.filter((b) => b.status === 'bereit')
+  const zusammenfassung = [
+    `${offen.length} ${offen.length === 1 ? 'Einsatz' : 'Einsätze'} offen`,
+    fluegeLaufen > 0 && `${fluegeLaufen} ${fluegeLaufen === 1 ? 'Flug läuft' : 'Flüge laufen'}`,
+    bereiteGeraete.length > 0 && (bereiteGeraete.length === 1 ? `${bereiteGeraete[0].geraet.name} ist bereit` : `${bereiteGeraete.length} Geräte bereit`),
+  ].filter(Boolean)
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-2xl font-bold text-dunkel">{org.name}</h1>
-        <p className="text-sm text-gray-600">Einsatzdokumentation Drohne</p>
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-dunkel lg:text-3xl">
+            {begruessung(jetzt)}, {org.name}
+          </h1>
+          <p className="text-sm text-gray-600">
+            {langesDatum(jetzt)} · {zusammenfassung.join(' · ')}
+          </p>
+        </div>
+        {darfAnlegen && <NeuerEinsatzButton className="hidden min-h-16 shrink-0 px-8 text-xl lg:flex" />}
       </div>
 
-      {darfAnlegen && (
-        <Link
-          to="/einsaetze/neu"
-          className="flex min-h-20 items-center justify-center gap-3 rounded-lg bg-rot-700 px-6 text-xl font-bold text-white shadow-sm hover:bg-rot-800 active:bg-rot-900"
-        >
-          <Plus size={30} strokeWidth={3} /> Neuer Einsatz
-        </Link>
-      )}
+      <LaufendeEinsaetze einsaetze={offen} geraete={geraete} />
 
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        <Stat label={`Einsätze ${jahr}`} value={einsaetzeJahr.length} />
-        <Stat label={`Flüge ${jahr}`} value={fluegeJahr.length} />
-        <Stat label={`Flugstunden ${jahr}`} value={formatStunden(minutenJahr)} />
+      {darfAnlegen && <NeuerEinsatzButton className="min-h-16 px-6 text-xl lg:hidden" />}
+
+      {/* Handy: eine Spalte (Termine → Kennzahlen → Bereitschaft → Hinweise);
+          PC: zwei unabhängige Spalten, damit keine Lücken entstehen */}
+      <div className="grid gap-5 lg:grid-cols-[1.8fr_1fr] lg:items-start">
+        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5">
+        <TermineKarte
+          className="min-w-0 lg:order-2"
+          eintraege={eintraege}
+          heute={lokalesDatum(jetzt)}
+          jetzt={jetzt}
+          termine={kalender.termine}
+          reservierungen={kalender.reservierungen}
+          ausleihen={ausleihen}
+        />
+        <KennzahlenKarten className="lg:order-1" k={k} jahr={jetzt.getFullYear()} monat={jetzt.getMonth()} />
+        </div>
+        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5">
+        <Einsatzbereitschaft zeilen={bereit} />
+        <HinweiseKarte liste={liste} />
+        </div>
       </div>
-
-      <Card title={`Laufende / offene Einsätze (${offen.length})`}>
-        {offen.length === 0 ? (
-          <p className="text-sm text-gray-600">Keine offenen Einsätze.</p>
-        ) : (
-          <ul className="-m-4 divide-y divide-linie">
-            {offen.map((e) => (
-              <EinsatzZeile key={e.id} e={e} />
-            ))}
-          </ul>
-        )}
-      </Card>
-
-      <ReservierungHinweise orgId={org.id} />
-      {(pilotHinweise.length > 0 || geraetHinweise.length > 0) && (
-        <Card title="Hinweise">
-          <ul className="-m-4 divide-y divide-linie">
-            {pilotHinweise.map(({ p, s }) => (
-              <li key={p.id}>
-                <Link to={`/piloten/${p.id}`} className="flex min-h-14 items-start gap-3 px-4 py-3 hover:bg-flaeche">
-                  <TriangleAlert size={20} className={s.ampel === 'rot' ? 'mt-0.5 shrink-0 text-fehler' : 'mt-0.5 shrink-0 text-warn'} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 font-semibold">
-                      {pilotName(p)} <AmpelBadge ampel={s.ampel} />
-                    </div>
-                    <div className="text-sm text-gray-600">{s.gruende.join(' · ')}</div>
-                  </div>
-                </Link>
-              </li>
-            ))}
-            {geraetHinweise.map(({ g, offeneMaengel }) => (
-              <li key={g.id}>
-                <Link to={`/geraete/${g.id}`} className="flex min-h-14 items-start gap-3 px-4 py-3 hover:bg-flaeche">
-                  <Wrench size={20} className="mt-0.5 shrink-0 text-warn" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 font-semibold">
-                      {g.name}
-                      {g.status !== 'einsatzbereit' && <Badge color={g.status === 'wartung' ? 'gelb' : 'rot'}>{GERAET_STATUS_LABEL[g.status]}</Badge>}
-                      {offenVerliehen.has(g.id) && <Badge color="gelb">verliehen</Badge>}
-                    </div>
-                    {offenVerliehen.has(g.id) && (
-                      <div className="text-sm text-gray-600">
-                        bei {offenVerliehen.get(g.id)!.empfaenger} seit {fmtDatum(offenVerliehen.get(g.id)!.ausgabeZeit)}
-                      </div>
-                    )}
-                    {offeneMaengel > 0 && (
-                      <div className="text-sm text-gray-600">
-                        {offeneMaengel} offene{offeneMaengel === 1 ? 'r' : ''} Mangel{offeneMaengel === 1 ? '' : 'e'}
-                      </div>
-                    )}
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
 
       <Card
         title="Zuletzt abgeschlossen"
         actions={
-          <Link to="/einsaetze" className="text-sm font-semibold text-rot-700">
+          <Link to="/einsaetze" className="inline-flex min-h-11 items-center text-sm font-bold text-rot-700">
             Alle Einsätze
           </Link>
         }

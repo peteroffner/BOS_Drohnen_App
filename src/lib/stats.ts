@@ -1,5 +1,6 @@
-import type { Einsatz, EinsatzArt, FreigabeRegeln, Geraet, Pilot, QualifikationTyp } from '../db/types'
+import type { Einsatz, EinsatzArt, Flug, FreigabeRegeln, Geraet, Pilot, QualifikationTyp } from '../db/types'
 import { dauerMinuten } from './calc'
+import { fmtZeit } from './format'
 
 /**
  * Abgeleitete Kennzahlen. Alles wird aus den Einsätzen berechnet –
@@ -17,6 +18,108 @@ export interface FlugZeile {
   landung?: string
   minuten: number
   art: EinsatzArt
+  /** der Flug selbst (Pilotwechsel, Startpunkt …) */
+  flug?: Flug
+}
+
+type FlugZeiten = Pick<Flug, 'pilotId' | 'start' | 'landung' | 'pilotWechsel'>
+
+/** Ein Abschnitt eines Flugs, in dem ein Pilot am Steuer war. */
+export interface FlugAbschnitt {
+  pilotId: string
+  start: string
+  /** leer = Flug läuft noch (letzter Abschnitt) */
+  ende?: string
+  /** ganze Minuten; die Abschnitte eines Flugs summieren sich exakt auf `dauerMinuten(start, landung)` */
+  minuten: number
+}
+
+/**
+ * Pilot am Steuer zum Zeitpunkt `zeit` (Standard: jetzt): der letzte Pilotwechsel bis dahin
+ * (nach Zeit, nicht nach Array-Reihenfolge), sonst `flug.pilotId`.
+ */
+export function aktuellerPilotId(flug: Pick<Flug, 'pilotId' | 'pilotWechsel'>, zeit?: string): string {
+  let pilot = flug.pilotId
+  let t = ''
+  for (const w of flug.pilotWechsel ?? []) {
+    if (zeit !== undefined && w.zeit > zeit) continue
+    if (w.zeit >= t) {
+      pilot = w.pilotId
+      t = w.zeit
+    }
+  }
+  return pilot
+}
+
+/**
+ * Zerlegt einen Flug in Abschnitte je Pilot. Wechsel werden auf [Start, Landung] begrenzt,
+ * aufeinanderfolgende Abschnitte desselben Piloten zusammengelegt, Abschnitte ohne Dauer entfallen.
+ * Ohne Pilotwechsel genau ein Abschnitt (alle Minuten beim Piloten des Flugs).
+ */
+export function flugAbschnitte(flug: FlugZeiten): FlugAbschnitt[] {
+  const t0 = new Date(flug.start).getTime()
+  const t1 = flug.landung ? new Date(flug.landung).getTime() : undefined
+  const klemme = (t: number) => Math.max(t0, t1 !== undefined ? Math.min(t, t1) : t)
+  const wechsel = [...(flug.pilotWechsel ?? [])]
+    .filter((w) => w.pilotId && !Number.isNaN(new Date(w.zeit).getTime()))
+    .map((w) => ({ t: klemme(new Date(w.zeit).getTime()), pilotId: w.pilotId }))
+    .sort((a, b) => a.t - b.t)
+  const roh: { pilotId: string; von: number; bis?: number }[] = []
+  let aktuell = flug.pilotId
+  let von = t0
+  for (const w of wechsel) {
+    if (w.pilotId === aktuell) continue
+    roh.push({ pilotId: aktuell, von, bis: w.t })
+    aktuell = w.pilotId
+    von = w.t
+  }
+  roh.push({ pilotId: aktuell, von, bis: t1 })
+  // Abschnitte ohne Dauer entfallen (z. B. Wechsel genau zum Start), aber nie alle
+  let rest = roh.filter((a) => a.bis === undefined || a.bis > a.von)
+  if (rest.length === 0) rest = [roh[roh.length - 1]]
+  const merged: typeof rest = []
+  for (const a of rest) {
+    const l = merged[merged.length - 1]
+    if (l && l.pilotId === a.pilotId) l.bis = a.bis
+    else merged.push({ ...a })
+  }
+  // Minuten über kumulierte, gerundete Grenzen: Summe = Gesamtdauer des Flugs
+  const rund = (t: number) => Math.round((t - t0) / 60000)
+  // Landung vor/gleich Start: dauerMinuten = 0 -> auch kein Anteil
+  const zaehlt = t1 === undefined || t1 > t0
+  return merged.map((a) => ({
+    pilotId: a.pilotId,
+    start: new Date(a.von).toISOString(),
+    ende: a.bis !== undefined ? new Date(a.bis).toISOString() : undefined,
+    minuten: a.bis !== undefined && zaehlt ? rund(a.bis) - rund(a.von) : 0,
+  }))
+}
+
+/** Minuten je beteiligtem Piloten (Reihenfolge des ersten Auftretens). Jeder Pilot zählt einmal als Flug. */
+export function flugBeteiligte(flug: FlugZeiten): { pilotId: string; minuten: number }[] {
+  const out: { pilotId: string; minuten: number }[] = []
+  for (const a of flugAbschnitte(flug)) {
+    const b = out.find((x) => x.pilotId === a.pilotId)
+    if (b) b.minuten += a.minuten
+    else out.push({ pilotId: a.pilotId, minuten: a.minuten })
+  }
+  return out
+}
+
+/** Anteil eines Piloten an einem Flug: beteiligt? und anteilige Minuten. */
+export function pilotAnteil(flug: FlugZeiten, pilotId: string): { beteiligt: boolean; minuten: number } {
+  const b = flugBeteiligte(flug).find((x) => x.pilotId === pilotId)
+  return { beteiligt: !!b, minuten: b?.minuten ?? 0 }
+}
+
+/**
+ * Pilotwechsel als Text „10:12 Pilot A → 10:25 Pilot B“ (Zeit = Beginn des Abschnitts);
+ * leer, wenn der Flug keinen wirksamen Wechsel hat. `mitMinuten`: „… Pilot A (13 min) → …“ (nur gelandete Flüge).
+ */
+export function pilotwechselText(flug: FlugZeiten, name: (pilotId: string) => string, mitMinuten = false): string {
+  const a = flugAbschnitte(flug)
+  if (a.length < 2) return ''
+  return a.map((x) => `${fmtZeit(x.start)} ${name(x.pilotId)}${mitMinuten && flug.landung ? ` (${x.minuten} min)` : ''}`).join(' → ')
 }
 
 /** Alle Flüge aller Einsätze als flache Liste (neueste zuerst). */
@@ -35,6 +138,7 @@ export function alleFluege(einsaetze: Einsatz[]): FlugZeile[] {
         landung: f.landung,
         minuten: dauerMinuten(f.start, f.landung),
         art: e.art,
+        flug: f,
       })
     }
   }
@@ -85,14 +189,18 @@ export function pilotStatistik(
     jeGeraet: {},
   }
   for (const f of alleFluege(einsaetze)) {
-    if (f.pilotId !== pilot.id || !f.landung) continue
+    if (!f.landung) continue
+    // Pilotwechsel: Zeit anteilig, jeder beteiligte Pilot zählt den Flug einmal
+    const anteil = pilotAnteil(f.flug ?? f, pilot.id)
+    if (!anteil.beteiligt) continue
+    const min = anteil.minuten
     const t = new Date(f.start).getTime()
-    add(s.gesamt, f.minuten)
-    add(f.art === 'einsatz' ? s.einsatz : s.training, f.minuten)
-    if (t >= t90) add(s.letzte90Tage, f.minuten)
-    if (t >= t365) add(s.letzte12Monate, f.minuten)
-    if (t >= tRegel) add(s.imRegelZeitraum, f.minuten)
-    add((s.jeGeraet[f.geraetId] ??= leer()), f.minuten)
+    add(s.gesamt, min)
+    add(f.art === 'einsatz' ? s.einsatz : s.training, min)
+    if (t >= t90) add(s.letzte90Tage, min)
+    if (t >= t365) add(s.letzte12Monate, min)
+    if (t >= tRegel) add(s.imRegelZeitraum, min)
+    add((s.jeGeraet[f.geraetId] ??= leer()), min)
     if (!s.letzterFlug || f.start > s.letzterFlug) s.letzterFlug = f.start
   }
   return s

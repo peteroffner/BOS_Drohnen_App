@@ -1,13 +1,19 @@
 import type { Einsatz, EinsatzArt, Geraet, Pilot, Rolle } from '../../../db/types'
 import { formatStunden } from '../../../lib/calc'
 import { fmtDatum, fmtZeit, pilotName } from '../../../lib/format'
-import { alleFluege } from '../../../lib/stats'
+import { alleFluege, flugAbschnitte, pilotwechselText } from '../../../lib/stats'
+import { startpunktText } from '../../karte/startpunkt'
 
 /** Eine Zeile im Aufbau „Flugbuch v2“ (alle Werte als Text, fertig formatiert). */
 export interface FlugbuchZeile {
   nr: number
   datum: string
+  /** Pilot bzw. bei Pilotwechsel „A → B“ */
   pilot: string
+  /** Pilotwechsel mit Zeiten („10:12 A → 10:25 B“), sonst leer */
+  pilotwechsel: string
+  /** Startpunkt: Bezeichnung · Koordinaten, sonst leer */
+  startpunkt: string
   geraet: string
   einsatzort: string
   start: string
@@ -58,11 +64,16 @@ export function flugbuchZeilen(einsaetze: Einsatz[], { piloten, geraete }: Stamm
     const bemerkungen = [flug?.bemerkung, akku ? `Akku ${akku.nummer}` : '', flug && flug.spannungVor != null ? `${volt(flug.spannungVor)} / ${volt(flug.spannungNach)} V` : '']
       .filter(Boolean)
       .join('; ')
+    const pName = (id: string) => pilotName(pMap.get(id)) || 'unbekannt'
+    const zeiten = flug ?? { pilotId: f.pilotId, start: f.start, landung: f.landung }
+    const abschnitte = flugAbschnitte(zeiten)
     const meldung = e.unfall ? [e.unfallMeldungDatum ? fmtDatum(e.unfallMeldungDatum) : '', e.unfallMeldungAn ? `an ${e.unfallMeldungAn}` : ''].filter(Boolean).join(' ') : ''
     return {
       nr: i + 1,
       datum: fmtDatum(f.start),
-      pilot: pilotName(pMap.get(f.pilotId)) || 'unbekannt',
+      pilot: abschnitte.length > 1 ? abschnitte.map((a) => pName(a.pilotId)).join(' → ') : pName(f.pilotId),
+      pilotwechsel: pilotwechselText(zeiten, pName),
+      startpunkt: startpunktText(flug?.startpunkt),
       geraet: g ? `${g.name}${g.registrierungsnummer ? ` (${g.registrierungsnummer})` : ''}` : 'unbekannt',
       einsatzort: [e.fluggebiet, e.gemeinde].filter(Boolean).join(', '),
       start: fmtZeit(f.start),

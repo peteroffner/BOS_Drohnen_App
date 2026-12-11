@@ -385,11 +385,11 @@ select public.mitglied_rolle_aendern(tests.uid('p2'), 'pilot');
 -- =========================================================================
 -- 11. Realtime / RLS aktiv
 -- =========================================================================
-select tests.ok((select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public') = 8, 'acht Tabellen in supabase_realtime');
+select tests.ok((select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public') = 9, 'neun Tabellen in supabase_realtime');
 select tests.ok((select bool_and(relrowsecurity) from pg_class where oid in
   ('public.organisationen'::regclass, 'public.piloten'::regclass, 'public.geraete'::regclass, 'public.einsaetze'::regclass,
    'public.wartungen'::regclass, 'public.maengel'::regclass, 'public.mitglieder'::regclass, 'public.einladungen'::regclass,
-   'public.ausleihen'::regclass, 'public.reservierungen'::regclass)), 'RLS auf allen Tabellen aktiv');
+   'public.ausleihen'::regclass, 'public.reservierungen'::regclass, 'public.termine'::regclass)), 'RLS auf allen Tabellen aktiv');
 select tests.ok(not exists (
   select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prosecdef
