@@ -9,6 +9,7 @@ import type {
   WartungsPruefung,
   Ausleihe,
   Reservierung,
+  Termin,
 } from './types'
 import { erfassungsMiddleware, type OutboxEintrag } from '../sync/erfassung'
 
@@ -26,6 +27,7 @@ export class BosDb extends Dexie {
   einstellungen!: EntityTable<AppEinstellung, 'key'>
   ausleihen!: EntityTable<Ausleihe, 'id'>
   reservierungen!: EntityTable<Reservierung, 'id'>
+  termine!: EntityTable<Termin, 'id'>
   /** Sync-Outbox (Cloud-Modus): ausstehende lokale Änderungen */
   outbox!: EntityTable<OutboxEintrag, 'seq'>
 
@@ -51,6 +53,10 @@ export class BosDb extends Dexie {
     // Reservierungen (Antrag → Genehmigung → Ausgabe)
     this.version(4).stores({
       reservierungen: 'id, orgId, geraetId, status, von',
+    })
+    // Allgemeiner Kalender (Übungen, Schulungen …)
+    this.version(5).stores({
+      termine: 'id, orgId, von',
     })
     // Zentrale Änderungserfassung für die Outbox (src/sync/erfassung.ts)
     this.use(erfassungsMiddleware)

@@ -277,6 +277,35 @@ export interface Rolle {
   name: string
 }
 
+export interface EinsatzAenderung {
+  id: ID
+  zeit: ISODate
+  autor: string
+  userId?: string
+  /** Was wurde geändert und warum (Pflicht) */
+  kommentar: string
+}
+
+export type TerminArt = 'uebung' | 'schulung' | 'besprechung' | 'wartung' | 'sonstiges'
+
+/** Allgemeiner Kalendereintrag (Übungen, Schulungen …) – angelegt von Admin/Sachbearbeiter Drohne */
+export interface Termin {
+  id: ID
+  orgId: ID
+  titel: string
+  art: TerminArt
+  von: ISODate
+  bis: ISODate
+  ganztaegig?: boolean
+  ort?: string
+  beschreibung?: string
+  /** optional betroffene Geräte */
+  geraetIds?: ID[]
+  erstelltVon: { userId?: string; name: string }
+  erstelltAm: ISODate
+  geaendertAm: ISODate
+}
+
 export interface Unterschrift {
   rolle: 'pilot' | 'gruppenkommandant'
   pilotId?: ID
@@ -300,12 +329,21 @@ export interface Flug {
   pilotId: ID
   geraetId: ID
   akkuId?: ID
+  /** @deprecated wird nicht mehr erfasst (12/2026) – nur Anzeige alter Flüge */
   spannungVor?: number
+  /** @deprecated wird nicht mehr erfasst (12/2026) – nur Anzeige alter Flüge */
   spannungNach?: number
   start: ISODate
   landung?: ISODate // leer = Flug läuft
   zwischencheck: boolean
   bemerkung?: string
+  /** Startpunkt dieses Flugs (bei größeren Einsätzen je Flug verschieden), z. B. „Einsatzabschnitt 1“ */
+  startpunkt?: { position?: Position; bezeichnung?: string }
+  /**
+   * Pilotenwechsel während des Flugs: ab `zeit` fliegt `pilotId`.
+   * `pilotId` oben = Pilot beim Start. Flugzeit wird je Pilot anteilig gezählt.
+   */
+  pilotWechsel?: { zeit: ISODate; pilotId: ID }[]
 }
 
 export interface Position {
@@ -384,6 +422,8 @@ export interface Einsatz {
   abgeschlossenAm?: ISODate
   /** Nachträge nach Abschluss (unveränderliches Protokoll) */
   nachtraege?: { zeit: ISODate; autor: string; text: string }[]
+  /** Bearbeitungen eines abgeschlossenen Einsatzes durch den Administrator (append-only, mit Pflicht-Kommentar) */
+  aenderungen?: EinsatzAenderung[]
   erstelltAm: ISODate
   geaendertAm: ISODate
 }

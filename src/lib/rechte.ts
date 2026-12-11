@@ -18,6 +18,8 @@ export type Aktion =
   | 'einsatz.alle_bearbeiten' // fremde, nicht abgeschlossene Einsätze bearbeiten/löschen
   | 'einsatz.eigene_bearbeiten' // selbst angelegt oder als Pilot eingetragen
   | 'einsatz.nachtrag'
+  | 'einsatz.abgeschlossen_bearbeiten' // abgeschlossenen Einsatz ändern, nur mit Kommentar (Änderungsprotokoll)
+  | 'termin.verwalten' // Kalendertermine (Übungen, Schulungen …) anlegen/ändern/löschen
   | 'einsatz.endgueltig_loeschen' // auch abgeschlossene Einsätze löschen (Flugstunden/Akkuzyklen entfallen)
   | 'pilot.verwalten' // Piloten anlegen/bearbeiten/deaktivieren, Qualifikationen
   | 'pilot.eigene_stammdaten' // eigenen Piloten-Datensatz (ohne Freigabe/aktiv)
@@ -42,6 +44,8 @@ const MATRIX: Record<Aktion, Rolle[]> = {
   'einsatz.eigene_bearbeiten': ['admin', 'teamleiter', 'pilot'],
   'einsatz.nachtrag': ['admin', 'teamleiter', 'pilot'],
   'einsatz.endgueltig_loeschen': ['admin'],
+  'einsatz.abgeschlossen_bearbeiten': ['admin'],
+  'termin.verwalten': ['admin', 'teamleiter'],
   'pilot.verwalten': ['admin', 'teamleiter'],
   'pilot.eigene_stammdaten': ['admin', 'teamleiter', 'pilot'],
   'freigabe.erteilen': ['admin'],
