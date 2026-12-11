@@ -50,6 +50,22 @@ Deno.serve(async (req) => {
   if (!einl || einl.org_id !== mitglied.org_id) return antwort(404, { fehler: 'Einladung nicht gefunden.' })
   if (einl.angenommen_am) return antwort(409, { fehler: 'Diese Einladung wurde bereits angenommen.' })
 
+  // Sicherheit: Liegt für diese E-Mail auch eine offene Einladung einer ANDEREN Organisation vor,
+  // wird kein Konto angelegt (sonst könnte ein Konto mit bekanntem Startpasswort eine fremde
+  // Einladung annehmen). Die Datenbank löst mehrdeutige Einladungen zusätzlich nie automatisch ein.
+  const { count: fremde } = await admin
+    .from('einladungen')
+    .select('id', { count: 'exact', head: true })
+    .eq('email', einl.email)
+    .is('angenommen_am', null)
+    .neq('org_id', mitglied.org_id)
+  if ((fremde ?? 0) > 0) {
+    return antwort(409, {
+      fehler:
+        'Für diese E-Mail-Adresse liegt auch eine Einladung einer anderen Organisation vor. Aus Sicherheitsgründen kann hier kein Zugang angelegt werden – die Person soll sich selbst registrieren.',
+    })
+  }
+
   const passwort = startpasswort()
   const { data: neu, error } = await admin.auth.admin.createUser({
     email: einl.email,
