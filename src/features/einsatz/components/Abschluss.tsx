@@ -20,6 +20,7 @@ import { GERAET_STATUS_LABEL } from '../logic/einsatz'
 import { aendereEinsatz } from '../data'
 import { AutoFeld } from './AutoFeld'
 import { UnterschriftFeld } from './Unterschrift'
+import { sichereBildUrl } from '../../../lib/sicherheit'
 
 const speichere = (id: string, patch: Partial<Einsatz>) => aendereEinsatz(id, (e) => Object.assign(e, patch))
 
@@ -231,7 +232,7 @@ function UnterschriftAnzeige({ titel, name, dataUrl, zeit }: { titel: string; na
         {name && <span className="font-normal"> – {name}</span>}
       </span>
       {dataUrl ? (
-        <img src={dataUrl} alt={`${titel} ${name ?? ''}`.trim()} className="h-40 w-full rounded-md border border-linie bg-white object-contain" />
+        <img src={sichereBildUrl(dataUrl)} alt={`${titel} ${name ?? ''}`.trim()} className="h-40 w-full rounded-md border border-linie bg-white object-contain" />
       ) : (
         <p className="text-sm text-gray-600">nicht unterschrieben</p>
       )}

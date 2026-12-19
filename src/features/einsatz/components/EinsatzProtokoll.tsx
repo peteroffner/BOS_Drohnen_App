@@ -9,6 +9,7 @@ import { pilotwechselText } from '../../../lib/stats'
 import { startpunktText } from '../../karte/startpunkt'
 import { akkuNummer, einsatzPiloten, ART_LABEL, EREIGNIS_TYP_LABEL, rechtsgrundlageText, rolleName, sortierteEreignisse, STATUS_LABEL } from '../logic/einsatz'
 import { alteEinsatzendeEintraege, einsatzendeZeilen, FLUGDIENST_AKTIV_LABEL } from '../logic/einsatzende'
+import { sichereBildUrl } from '../../../lib/sicherheit'
 
 /**
  * Druckfreundliche Gesamtansicht im Aufbau der Checkliste Drohnenflug v9.
@@ -252,7 +253,7 @@ function UnterschriftDruck({ titel, name, dataUrl, zeit }: { titel: string; name
   return (
     <div style={{ breakInside: 'avoid' }}>
       <div className="text-xs">Unterschrift {titel}</div>
-      {dataUrl ? <img src={dataUrl} alt={`Unterschrift ${titel}`} className="h-20 max-w-full border-b border-dunkel object-contain" /> : <div className="h-20 border-b border-dunkel" />}
+      {dataUrl ? <img src={sichereBildUrl(dataUrl)} alt={`Unterschrift ${titel}`} className="h-20 max-w-full border-b border-dunkel object-contain" /> : <div className="h-20 border-b border-dunkel" />}
       <div className="text-sm">
         {name} {dataUrl && zeit && `· ${fmtDatumZeit(zeit)}`}
       </div>

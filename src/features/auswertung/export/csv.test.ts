@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { erzeugeDemodaten } from '../demo'
-import { csvFeld, csvText, flugbuchCsv, FLUGBUCH_CSV_KOPF } from './csv'
+import { csvFeld, csvText, formelSchutz, flugbuchCsv, FLUGBUCH_CSV_KOPF } from './csv'
 import { flugbuchZeilen } from './flugbuchZeilen'
 
 describe('CSV', () => {
@@ -10,6 +10,17 @@ describe('CSV', () => {
     expect(csvFeld('zwei\nZeilen')).toBe('"zwei\nZeilen"')
     expect(csvFeld(1.5)).toBe('1,5')
     expect(csvFeld(undefined)).toBe('')
+  })
+  it('entschärft Formel-Injection (= + - @ Tab CR), Zahlen bleiben Zahlen', () => {
+    for (const bose of ['=1+1', '+43664123', '-2+3', '@SUM(A1)', '\tcmd', '\rcmd', '=HYPERLINK("http://x";"a")']) {
+      expect(formelSchutz(bose)).toBe(`'${bose}`)
+      expect(csvFeld(bose).replace(/^"/, '').startsWith("'")).toBe(true)
+    }
+    expect(csvFeld(-5)).toBe('-5')
+    expect(csvFeld(-1.5)).toBe('-1,5')
+    expect(csvFeld('Normaler Text = ok')).toBe('Normaler Text = ok')
+    expect(csvFeld('12:30')).toBe('12:30')
+    expect(csvText(['A'], [['=cmd|calc'], [3]])).toContain("'=cmd|calc\r\n3\r\n")
   })
   it('BOM, Semikolon, CRLF', () => {
     const t = csvText(['A', 'B'], [['ä', 'ö;ü']])

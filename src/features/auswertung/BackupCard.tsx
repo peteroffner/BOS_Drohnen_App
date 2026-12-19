@@ -14,6 +14,7 @@ import {
   backupValidieren,
   backupWiederherstellen,
   LETZTES_BACKUP_KEY,
+  MAX_BACKUP_BYTES,
   TABELLEN,
   TABELLEN_LABEL,
   tageSeit,
@@ -59,7 +60,13 @@ export function BackupCard() {
   const dateiGewaehlt = async (f: File | undefined) => {
     if (!f) return
     setMeldung(null)
-    const v = backupValidieren(await f.text())
+    if (f.size > MAX_BACKUP_BYTES) {
+      setMeldung({ art: 'fehler', text: 'Die Datei ist zu groß für ein Backup.' })
+      if (dateiRef.current) dateiRef.current.value = ''
+      return
+    }
+    // Cloud: nur die eigene Organisation einspielen (fremde Daten würden sonst in die Synchronisation geraten)
+    const v = backupValidieren(await f.text(), { eigeneOrgId: CLOUD ? org?.id : undefined })
     if (!v.ok) setMeldung({ art: 'fehler', text: v.fehler })
     else setVorschau({ datei: f.name, daten: v.daten, anzahl: v.anzahl })
     if (dateiRef.current) dateiRef.current.value = ''

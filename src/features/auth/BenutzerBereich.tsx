@@ -5,8 +5,8 @@ import { supabase } from '../../lib/supabase'
 import { rollenLabel } from '../../lib/rechte'
 import { ausstehendeAenderungen, syncJetzt } from '../../sync'
 import { abmelden } from './abmelden'
-import { useMitgliedschaft } from './kontext'
-import { authFehlerText, MIN_PASSWORT_LAENGE, mitgliedName, passwortPruefen } from './logik'
+import { useMitgliedschaft, useSession } from './kontext'
+import { authFehlerText, PASSWORT_HINWEIS, mitgliedName, passwortPruefen } from './logik'
 
 /** Name, Rolle und Abmelden – Seitenleiste (dunkel) bzw. Mehr-Menü (hell). Nur Cloud-Modus. */
 export function BenutzerBereich({ dunkel }: { dunkel?: boolean }) {
@@ -28,6 +28,7 @@ export function BenutzerBereich({ dunkel }: { dunkel?: boolean }) {
 }
 
 function PasswortAendernButton({ dunkel }: { dunkel?: boolean }) {
+  const session = useSession()
   const [offen, setOffen] = useState(false)
   const [pw, setPw] = useState('')
   const [pw2, setPw2] = useState('')
@@ -41,7 +42,7 @@ function PasswortAendernButton({ dunkel }: { dunkel?: boolean }) {
   }
   const speichern = async () => {
     if (!supabase) return
-    const f = passwortPruefen(pw, pw2)
+    const f = passwortPruefen(pw, pw2, session?.user?.email)
     if (f) return setMeldung({ ok: false, text: f })
     setLaeuft(true)
     const { error } = await supabase.auth.updateUser({ password: pw })
@@ -79,7 +80,7 @@ function PasswortAendernButton({ dunkel }: { dunkel?: boolean }) {
         }
       >
         <div className="flex flex-col gap-4 text-anthrazit">
-          <TextInput label="Neues Passwort" type="password" autoComplete="new-password" hint={`mindestens ${MIN_PASSWORT_LAENGE} Zeichen`} value={pw} onChange={(e) => setPw(e.target.value)} />
+          <TextInput label="Neues Passwort" type="password" autoComplete="new-password" hint={PASSWORT_HINWEIS} value={pw} onChange={(e) => setPw(e.target.value)} />
           <TextInput label="Passwort wiederholen" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
           {meldung && <p className={cx('text-sm font-semibold', meldung.ok ? 'text-ok' : 'text-fehler')}>{meldung.text}</p>}
         </div>

@@ -22,6 +22,30 @@ describe('Excel-Export', () => {
     expect(blattName('X'.repeat(40), s)).toBe('X'.repeat(28) + ' 2')
   })
 
+  it('Formel-Injection: Texte mit = + - @ bleiben Textzellen (keine Formeln)', async () => {
+    const zeilen = flugbuchZeilen(imZr, d)
+    zeilen[0] = { ...zeilen[0], einsatzort: '=HYPERLINK("http://evil";"x")', bemerkungen: '@SUM(1)', beschreibung: '+1+1' }
+    const buf = await erzeugeExcel(
+      { orgName: '=EVIL', zeitraum: '2026', wartungsJahr: 2026, flugbuch: zeilen, piloten: [], geraete: [], alleGeraete: d.geraete, wartungen: [], maengel: [] },
+      ExcelJS,
+    )
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(buf)
+    let gefunden = 0
+    wb.eachSheet((ws) =>
+      ws.eachRow((row) =>
+        row.eachCell((c) => {
+          if (typeof c.value === 'string' && /^[=+@]/.test(c.value)) {
+            gefunden++
+            expect(c.type).toBe(ExcelJS.ValueType.String)
+          }
+          expect(c.type).not.toBe(ExcelJS.ValueType.Formula)
+        }),
+      ),
+    )
+    expect(gefunden).toBeGreaterThan(0)
+  })
+
   it('erzeugt Arbeitsmappe mit allen Blättern, wieder einlesbar', async () => {
     const buf = await erzeugeExcel(
       {

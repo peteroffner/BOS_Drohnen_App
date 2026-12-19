@@ -86,9 +86,16 @@ describe('dbFehlerText', () => {
 
 describe('Hilfsfunktionen', () => {
   it('passwortPruefen', () => {
-    expect(passwortPruefen('kurz', 'kurz')).toMatch(/mindestens 8/)
+    expect(passwortPruefen('kurz', 'kurz')).toMatch(/mindestens 10/)
     expect(passwortPruefen('langesPasswort', 'anderes1234')).toMatch(/stimmen nicht/)
     expect(passwortPruefen('langesPasswort', 'langesPasswort')).toBeNull()
+    expect(passwortPruefen('neun12345', 'neun12345')).toMatch(/mindestens 10/)
+    expect(passwortPruefen('max.mustermann@x.at', 'max.mustermann@x.at', 'Max.Mustermann@x.at')).toMatch(/E-Mail/)
+    expect(passwortPruefen('max.mustermann', 'max.mustermann', 'max.mustermann@x.at')).toMatch(/E-Mail/)
+  })
+  it('Supabase-Passwortfehler auf Deutsch (10 Zeichen)', () => {
+    expect(authFehlerText({ message: 'Password should be at least 10 characters.' })).toMatch(/mindestens 10 Zeichen/)
+    expect(authFehlerText({ code: 'weak_password', message: 'x' })).toMatch(/mindestens 10 Zeichen/)
   })
   it('appUrl mit BASE_URL', () => {
     expect(appUrl('https://peteroffner.github.io', '/BOS_Drohnen_App/')).toBe('https://peteroffner.github.io/BOS_Drohnen_App/')

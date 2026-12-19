@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button, TextInput } from '../../components/ui'
 import { supabase } from '../../lib/supabase'
 import { AuthRahmen, Meldung } from './AuthRahmen'
-import { appUrl, authFehlerText, istEmail, MIN_PASSWORT_LAENGE, passwortPruefen } from './logik'
+import { appUrl, authFehlerText, istEmail, PASSWORT_HINWEIS, passwortPruefen } from './logik'
 
 type Modus = 'anmelden' | 'registrieren' | 'vergessen'
 
@@ -81,7 +81,7 @@ function Registrieren({ email, setEmail, wechsel }: Props) {
 
   const senden = async () => {
     if (!supabase || !ok) return
-    const pruef = passwortPruefen(pw, pw2)
+    const pruef = passwortPruefen(pw, pw2, email)
     if (pruef) return setFehler(pruef)
     setLaeuft(true)
     setFehler(undefined)
@@ -130,7 +130,7 @@ function Registrieren({ email, setEmail, wechsel }: Props) {
           label="Passwort"
           type="password"
           autoComplete="new-password"
-          hint={`mindestens ${MIN_PASSWORT_LAENGE} Zeichen`}
+          hint={PASSWORT_HINWEIS}
           value={pw}
           onChange={(e) => setPw(e.target.value)}
           required

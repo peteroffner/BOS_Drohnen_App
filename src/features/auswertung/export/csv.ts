@@ -1,9 +1,17 @@
 import type { FlugbuchZeile } from './flugbuchZeilen'
 
+/**
+ * Schutz vor CSV/Formel-Injection: Text, der mit = + - @ Tab oder CR beginnt, wird von Excel/LibreOffice
+ * als Formel ausgeführt. Ein vorangestelltes ' macht daraus Text. Zahlen (number) bleiben unberührt.
+ */
+export function formelSchutz(s: string): string {
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
+}
+
 /** Feld für CSV (Excel AT: Semikolon) maskieren. */
 export function csvFeld(v: string | number | null | undefined): string {
   if (v == null) return ''
-  const s = typeof v === 'number' ? String(v).replace('.', ',') : v
+  const s = typeof v === 'number' ? String(v).replace('.', ',') : formelSchutz(v)
   return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 

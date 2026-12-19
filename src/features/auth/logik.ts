@@ -92,11 +92,17 @@ export function einsatzRechte(rolle: Rolle | null | undefined, eigen: boolean, a
 /** Einfache E-Mail-Prüfung für Formulare */
 export const istEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim())
 
-export const MIN_PASSWORT_LAENGE = 8
+export const MIN_PASSWORT_LAENGE = 10
+export const PASSWORT_HINWEIS = `mindestens ${MIN_PASSWORT_LAENGE} Zeichen, nicht die E-Mail-Adresse`
 
-/** Prüft das Registrierungs-/Neues-Passwort-Formular. Gibt eine Fehlermeldung oder null zurück. */
-export function passwortPruefen(pw: string, pw2: string): string | null {
+/**
+ * Prüft das Registrierungs-/Neues-Passwort-Formular. Gibt eine Fehlermeldung oder null zurück.
+ * `email`: das Passwort darf nicht der E-Mail-Adresse (oder deren Teil vor dem @) entsprechen.
+ */
+export function passwortPruefen(pw: string, pw2: string, email?: string | null): string | null {
   if (pw.length < MIN_PASSWORT_LAENGE) return `Das Passwort muss mindestens ${MIN_PASSWORT_LAENGE} Zeichen lang sein.`
+  const mail = email?.trim().toLowerCase()
+  if (mail && (pw.toLowerCase() === mail || pw.toLowerCase() === mail.split('@')[0])) return 'Das Passwort darf nicht der E-Mail-Adresse entsprechen.'
   if (pw !== pw2) return 'Die beiden Passwörter stimmen nicht überein.'
   return null
 }

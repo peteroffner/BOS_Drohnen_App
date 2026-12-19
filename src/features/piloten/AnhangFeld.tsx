@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import type { Anhang } from '../../db/types'
 import { Button } from '../../components/ui'
 import { ANHANG_ACCEPT, dateiZuAnhang } from './logic'
+import { sichereAnhangUrl, sichereBildUrl } from '../../lib/sicherheit'
 
 /** Nachweis-Upload (Bild/PDF als dataUrl, max. 2 MB) mit Vorschau und Download. */
 export function AnhangFeld({ label = 'Nachweis', wert, onChange }: { label?: string; wert?: Anhang; onChange: (a?: Anhang) => void }) {
@@ -14,7 +15,7 @@ export function AnhangFeld({ label = 'Nachweis', wert, onChange }: { label?: str
       {wert ? (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-linie bg-flaeche p-2">
           {wert.mime.startsWith('image/') ? (
-            <img src={wert.dataUrl} alt={wert.name} className="h-16 w-16 rounded border border-linie bg-white object-cover" />
+            <img src={sichereBildUrl(wert.dataUrl)} alt={wert.name} className="h-16 w-16 rounded border border-linie bg-white object-cover" />
           ) : (
             <FileText size={40} className="text-gray-500" />
           )}
@@ -54,9 +55,11 @@ export function AnhangFeld({ label = 'Nachweis', wert, onChange }: { label?: str
 }
 
 export function AnhangLink({ anhang }: { anhang: Anhang }) {
+  const href = sichereAnhangUrl(anhang.dataUrl)
+  if (!href) return <span className="text-xs text-gray-600">Anhang nicht darstellbar</span>
   return (
     <a
-      href={anhang.dataUrl}
+      href={href}
       download={anhang.name}
       className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-sm font-semibold text-rot-700 hover:bg-rot-50"
     >

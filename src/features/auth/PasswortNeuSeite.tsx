@@ -3,14 +3,14 @@ import { Button, TextInput } from '../../components/ui'
 import { supabase } from '../../lib/supabase'
 import { AuthRahmen, Meldung } from './AuthRahmen'
 import { useAuth } from './kontext'
-import { authFehlerText, MIN_PASSWORT_LAENGE, passwortPruefen } from './logik'
+import { authFehlerText, PASSWORT_HINWEIS, passwortPruefen } from './logik'
 
 /**
  * Nach Klick auf den Link „Passwort zurücksetzen“ (Event PASSWORD_RECOVERY) oder beim
  * ersten Login mit einem vom Administrator vergebenen Startpasswort (erstesPasswort).
  */
 export function PasswortNeuSeite({ erstesPasswort }: { erstesPasswort?: boolean } = {}) {
-  const { passwortRecoveryBeenden } = useAuth()
+  const { passwortRecoveryBeenden, session } = useAuth()
   const [pw, setPw] = useState('')
   const [pw2, setPw2] = useState('')
   const [fehler, setFehler] = useState<string>()
@@ -19,7 +19,7 @@ export function PasswortNeuSeite({ erstesPasswort }: { erstesPasswort?: boolean 
 
   const senden = async () => {
     if (!supabase) return
-    const pruef = passwortPruefen(pw, pw2)
+    const pruef = passwortPruefen(pw, pw2, session?.user?.email)
     if (pruef) return setFehler(pruef)
     setLaeuft(true)
     setFehler(undefined)
@@ -57,7 +57,7 @@ export function PasswortNeuSeite({ erstesPasswort }: { erstesPasswort?: boolean 
             label="Neues Passwort"
             type="password"
             autoComplete="new-password"
-            hint={`mindestens ${MIN_PASSWORT_LAENGE} Zeichen`}
+            hint={PASSWORT_HINWEIS}
             value={pw}
             onChange={(e) => setPw(e.target.value)}
             required

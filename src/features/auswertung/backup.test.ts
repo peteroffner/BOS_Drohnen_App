@@ -27,6 +27,40 @@ describe('Backup-Validierung', () => {
   })
 })
 
+describe('Backup-Validierung: Härtung', () => {
+  const basis = () => ({ format: BACKUP_FORMAT, version: 1, tabellen: { organisationen: [org] } as Record<string, unknown[]> })
+  it('lehnt __proto__/constructor/prototype ab (auch verschachtelt)', () => {
+    const json = '{"format":"bos-drohnen-backup","version":1,"tabellen":{"organisationen":[{"id":"org1","x":{"__proto__":{"polluted":1}}}]}}'
+    expect(backupValidieren(json)).toMatchObject({ ok: false, fehler: expect.stringMatching(/__proto__/) })
+    const b = basis()
+    b.tabellen.piloten = [{ id: 'p', orgId: 'org1', daten: [{ constructor: { prototype: {} } }] }]
+    expect(backupValidieren(b)).toMatchObject({ ok: false })
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
+  it('lehnt Datensätze fremder oder unbekannter Organisationen ab', () => {
+    const b = basis()
+    b.tabellen.piloten = [{ id: 'p', orgId: 'fremd' }]
+    expect(backupValidieren(b)).toMatchObject({ ok: false, fehler: expect.stringMatching(/Organisation/) })
+    const c = basis()
+    c.tabellen.organisationen = [org, { ...org, id: 'org2' }]
+    expect(backupValidieren(c)).toMatchObject({ ok: true })
+    expect(backupValidieren(c, { eigeneOrgId: 'org1' })).toMatchObject({ ok: false, fehler: expect.stringMatching(/fremde Organisation/) })
+    expect(backupValidieren(basis(), { eigeneOrgId: 'org1' })).toMatchObject({ ok: true })
+    expect(backupValidieren(basis(), { eigeneOrgId: 'anders' })).toMatchObject({ ok: false })
+  })
+  it('lehnt Nicht-Objekte, zu lange IDs und zu große Dateien ab', () => {
+    const b = basis()
+    b.tabellen.piloten = ['text']
+    expect(backupValidieren(b)).toMatchObject({ ok: false })
+    const l = basis()
+    l.tabellen.piloten = [{ id: 'x'.repeat(500), orgId: 'org1' }]
+    expect(backupValidieren(l)).toMatchObject({ ok: false, fehler: expect.stringMatching(/zu lang/) })
+    expect(backupValidieren('x'.repeat(101 * 1024 * 1024))).toMatchObject({ ok: false, fehler: expect.stringMatching(/zu groß/) })
+    expect(backupValidieren([])).toMatchObject({ ok: false })
+    expect(backupValidieren(null)).toMatchObject({ ok: false })
+  })
+})
+
 describe('Backup Rundreise', () => {
   it('erzeugt, validiert und stellt vollständig wieder her (ersetzt alles)', async () => {
     const quelle = new BosDb('backup-quelle')

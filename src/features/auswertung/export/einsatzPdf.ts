@@ -12,6 +12,7 @@ import { alteEinsatzendeEintraege, einsatzendeZeilen, FLUGDIENST_AKTIV_LABEL } f
 import { dateiSicher } from './download'
 import { rollenName } from './flugbuchZeilen'
 import { fusszeile, LINIEN_LAYOUT, pdfHerunterladen, PDF_FARBE, PDF_STILE } from './pdf'
+import { sichereBildUrl } from '../../../lib/sicherheit'
 
 export interface EinsatzPdfDaten {
   einsatz: Einsatz
@@ -158,17 +159,9 @@ const ART: Record<Einsatz['art'], string> = { einsatz: 'Einsatzflug', training: 
 const STATUS: Record<Einsatz['status'], string> = { vorbereitung: 'in Vorbereitung', laufend: 'laufend', nachbereitung: 'in Nachbereitung', abgeschlossen: 'abgeschlossen' }
 
 function unterschriftBild(dataUrl: string): Content | undefined {
-  if (/^data:image\/(png|jpe?g);base64,/i.test(dataUrl)) return { image: dataUrl, fit: [220, 80] }
-  const svg = dataUrl.match(/^data:image\/svg\+xml(;base64)?,(.*)$/i)
-  if (svg) {
-    try {
-      const text = svg[1] ? atob(svg[2]) : decodeURIComponent(svg[2])
-      return { svg: text, fit: [220, 80] }
-    } catch {
-      return undefined
-    }
-  }
-  return undefined
+  // nur geprüfte Rasterbilder (kein SVG/HTML/javascript:)
+  const url = sichereBildUrl(dataUrl)
+  return url ? { image: url, fit: [220, 80] } : undefined
 }
 
 function unterschriftFeld(titel: string, name: string, dataUrl?: string, zeit?: string): Column {

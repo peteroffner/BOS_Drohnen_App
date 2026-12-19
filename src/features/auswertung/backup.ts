@@ -1,4 +1,5 @@
 import { AKTIVE_ORG_KEY, type BosDb } from '../../db/db'
+import { pruefeJsonSicherheit } from '../../lib/sicherheit'
 
 /** Kennung der Backup-Datei */
 export const BACKUP_FORMAT = 'bos-drohnen-backup'
@@ -6,6 +7,9 @@ export const BACKUP_VERSION = 1
 export const LETZTES_BACKUP_KEY = 'letztesBackup'
 /** Ab so vielen Tagen ohne Backup wird erinnert */
 export const BACKUP_ERINNERUNG_TAGE = 30
+/** Größenlimit für eine Backup-Datei (Zeichen/Bytes) */
+export const MAX_BACKUP_BYTES = 100 * 1024 * 1024
+const MAX_ID_LAENGE = 200
 
 export const TABELLEN = ['organisationen', 'piloten', 'geraete', 'einsaetze', 'wartungen', 'maengel', 'ausleihen', 'reservierungen', 'termine', 'einstellungen'] as const
 export type Tabelle = (typeof TABELLEN)[number]
@@ -47,15 +51,18 @@ export async function backupErzeugen(db: BosDb, jetzt = new Date()): Promise<Bac
 const istObjekt = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)
 
 /** Prüft eine eingelesene Backup-Datei (JSON-Text oder bereits geparst). */
-export function backupValidieren(eingabe: unknown): Validierung {
+export function backupValidieren(eingabe: unknown, optionen: { eigeneOrgId?: string } = {}): Validierung {
   let roh = eingabe
   if (typeof eingabe === 'string') {
+    if (eingabe.length > MAX_BACKUP_BYTES) return { ok: false, fehler: 'Die Datei ist zu groß.' }
     try {
       roh = JSON.parse(eingabe)
     } catch {
       return { ok: false, fehler: 'Die Datei ist keine gültige JSON-Datei.' }
     }
   }
+  const sicher = pruefeJsonSicherheit(roh)
+  if (sicher) return { ok: false, fehler: sicher }
   if (!istObjekt(roh) || roh.format !== BACKUP_FORMAT) return { ok: false, fehler: 'Die Datei ist kein Backup der BOS Drohnen-App.' }
   if (typeof roh.version !== 'number' || roh.version > BACKUP_VERSION)
     return { ok: false, fehler: `Backup-Version ${String(roh.version)} wird von dieser App-Version nicht unterstützt. Bitte App aktualisieren.` }
@@ -63,6 +70,11 @@ export function backupValidieren(eingabe: unknown): Validierung {
   const tabellen = roh.tabellen
   const unbekannt = Object.keys(tabellen).filter((k) => !(TABELLEN as readonly string[]).includes(k))
   if (unbekannt.length) return { ok: false, fehler: `Unbekannte Tabelle(n) im Backup: ${unbekannt.join(', ')}` }
+
+  const orgIds = new Set<string>()
+  if (Array.isArray(tabellen.organisationen)) for (const o of tabellen.organisationen) if (istObjekt(o) && typeof o.id === 'string') orgIds.add(o.id)
+  if (optionen.eigeneOrgId && [...orgIds].some((id) => id !== optionen.eigeneOrgId))
+    return { ok: false, fehler: 'Das Backup enthält eine fremde Organisation und kann hier nicht eingespielt werden.' }
 
   const anzahl = {} as Record<Tabelle, number>
   const daten = {} as BackupDatei['tabellen']
@@ -74,10 +86,14 @@ export function backupValidieren(eingabe: unknown): Validierung {
     for (const [i, z] of liste.entries()) {
       if (!istObjekt(z) || typeof z[schluessel] !== 'string' || !z[schluessel])
         return { ok: false, fehler: `Tabelle „${TABELLEN_LABEL[t]}“, Datensatz ${i + 1}: ${schluessel} fehlt.` }
+      if ((z[schluessel] as string).length > MAX_ID_LAENGE)
+        return { ok: false, fehler: `Tabelle „${TABELLEN_LABEL[t]}“, Datensatz ${i + 1}: ${schluessel} ist zu lang.` }
       if (gesehen.has(z[schluessel] as string)) return { ok: false, fehler: `Tabelle „${TABELLEN_LABEL[t]}“: doppelter Schlüssel ${String(z[schluessel])}.` }
       gesehen.add(z[schluessel] as string)
       if (t !== 'einstellungen' && t !== 'organisationen' && typeof z.orgId !== 'string')
         return { ok: false, fehler: `Tabelle „${TABELLEN_LABEL[t]}“, Datensatz ${i + 1}: Organisation fehlt.` }
+      if (t !== 'einstellungen' && t !== 'organisationen' && !orgIds.has(z.orgId as string))
+        return { ok: false, fehler: `Tabelle „${TABELLEN_LABEL[t]}“, Datensatz ${i + 1}: gehört zu einer Organisation, die nicht im Backup enthalten ist.` }
     }
     daten[t] = liste as Record<string, unknown>[]
     anzahl[t] = liste.length

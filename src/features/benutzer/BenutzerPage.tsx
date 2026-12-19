@@ -360,7 +360,7 @@ function EinladungenCard({
           <ol className="mt-1 list-decimal pl-5">
             <li>
               App öffnen:{' '}
-              <a className="break-all font-semibold text-rot-700 underline" href={APP_LINK} target="_blank" rel="noreferrer">
+              <a className="break-all font-semibold text-rot-700 underline" href={APP_LINK} target="_blank" rel="noopener noreferrer">
                 {APP_LINK}
               </a>
             </li>
