@@ -129,7 +129,7 @@ export function authFehlerText(err: unknown): string {
     return 'Zu viele Versuche. Bitte einige Minuten warten und erneut versuchen.'
   if (code === 'email_address_invalid' || msg.includes('invalid email') || msg.includes('unable to validate email'))
     return 'Die E-Mail-Adresse ist ungültig.'
-  if (code === 'signup_disabled' || msg.includes('signups not allowed')) return 'Registrierungen sind derzeit deaktiviert.'
+  if (code === 'signup_disabled' || msg.includes('signups not allowed')) return 'Selbst registrieren ist nicht möglich. Ihren Zugang legt der Administrator Ihrer Organisation in der App an.'
   if (code === 'session_not_found' || code === 'session_expired' || msg.includes('auth session missing'))
     return 'Die Sitzung ist abgelaufen. Bitte den Link erneut anfordern bzw. neu anmelden.'
   if (istNetzwerkFehler(err)) return 'Keine Verbindung zum Server. Bitte Internetverbindung prüfen.'
