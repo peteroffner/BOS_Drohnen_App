@@ -114,6 +114,7 @@ describe('Hilfsfunktionen', () => {
       rolle: 'pilot',
       pilotId: null,
       anzeigename: 'A',
+      entzogen: [],
     })
   })
 })

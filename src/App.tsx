@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
+import { ModulGuard } from './components/ModulGuard'
 import { lazySeite } from './components/seitenLaden'
 import { UpdateHinweis } from './components/UpdateHinweis'
 import { RequireOrg } from './features/einstellungen/RequireOrg'
@@ -38,21 +39,42 @@ export default function App() {
           <Routes>
             <Route element={<Layout />}>
               <Route index element={<StartPage />} />
-              <Route path="einsaetze" element={<EinsatzListePage />} />
-              <Route path="einsaetze/neu" element={<EinsatzNeuPage />} />
-              <Route path="einsaetze/:id" element={<EinsatzDetailPage />} />
-              <Route path="flugbuch" element={<FlugbuchPage />} />
+              <Route element={<ModulGuard modul="modul.einsaetze" />}>
+                <Route path="einsaetze" element={<EinsatzListePage />} />
+                <Route path="einsaetze/neu" element={<EinsatzNeuPage />} />
+                <Route path="einsaetze/:id" element={<EinsatzDetailPage />} />
+              </Route>
+              <Route element={<ModulGuard modul="modul.flugbuch" />}>
+                <Route path="flugbuch" element={<FlugbuchPage />} />
+              </Route>
+              {/* Notfall bleibt immer erreichbar */}
               <Route path="notfall" element={<NotfallPage />} />
-              <Route path="piloten" element={<PilotenListePage />} />
-              <Route path="piloten/:id" element={<PilotDetailPage />} />
-              <Route path="geraete" element={<GeraeteListePage />} />
-              <Route path="geraete/:id" element={<GeraetDetailPage />} />
-              <Route path="kalender" element={<KalenderPage />} />
+              <Route element={<ModulGuard modul="modul.piloten" />}>
+                <Route path="piloten" element={<PilotenListePage />} />
+                <Route path="piloten/:id" element={<PilotDetailPage />} />
+              </Route>
+              <Route element={<ModulGuard modul="modul.geraete" />}>
+                <Route path="geraete" element={<GeraeteListePage />} />
+                <Route path="geraete/:id" element={<GeraetDetailPage />} />
+              </Route>
+              <Route element={<ModulGuard modul="modul.kalender" />}>
+                <Route path="kalender" element={<KalenderPage />} />
+              </Route>
               <Route path="reservierungen" element={<Navigate to="/kalender" replace />} />
-              <Route path="karte" element={<KartePage />} />
-              <Route path="auswertung" element={<AuswertungPage />} />
-              <Route path="einstellungen" element={<EinstellungenPage />} />
-              {CLOUD && <Route path="benutzer" element={<BenutzerPage />} />}
+              <Route element={<ModulGuard modul="modul.karte" />}>
+                <Route path="karte" element={<KartePage />} />
+              </Route>
+              <Route element={<ModulGuard modul="modul.auswertung" />}>
+                <Route path="auswertung" element={<AuswertungPage />} />
+              </Route>
+              <Route element={<ModulGuard modul="modul.einstellungen" />}>
+                <Route path="einstellungen" element={<EinstellungenPage />} />
+              </Route>
+              {CLOUD && (
+                <Route element={<ModulGuard modul="modul.benutzer" />}>
+                  <Route path="benutzer" element={<BenutzerPage />} />
+                </Route>
+              )}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

@@ -1,14 +1,16 @@
-import { Copy, KeyRound, MailPlus, RefreshCw, Trash2, UserMinus, Users } from 'lucide-react'
+import { Copy, KeyRound, ListChecks, MailPlus, RefreshCw, Trash2, UserMinus, Users } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { Pilot } from '../../db/types'
 import { Badge, Button, Card, EmptyState, Modal, NurAnsichtHinweis, PageHeader, Select, TextInput } from '../../components/ui'
 import { fmtDatum, pilotName } from '../../lib/format'
+import { entzogenZusammenfassung } from '../../lib/freigaben'
 import { ROLLEN, rollenLabel, type Rolle } from '../../lib/rechte'
 import { supabase } from '../../lib/supabase'
 import { useOrg } from '../../lib/useOrg'
 import { useAuth, useDarf } from '../auth/kontext'
 import { dbFehlerText, istEmail, mitgliedName, type EinladungZeile, type MitgliedZeile } from '../auth/logik'
 import { usePiloten } from '../einsatz/data'
+import { FreischaltungenDialog } from './FreischaltungenDialog'
 import { APP_LINK, einladungsText, einladungPruefen, zugangsText } from './logik'
 
 /** Name (Slug) der Edge Function in Supabase – im Dashboard angelegte Funktionen bekommen evtl. einen eigenen Slug */
@@ -19,8 +21,15 @@ const ROLLEN_OPTIONEN = ROLLEN.map((r) => ({ value: r.value, label: r.label }))
 /** Mitglieder und Einladungen der Organisation laden */
 async function holen(orgId: string | undefined) {
   if (!supabase || !orgId) return null
+  const sb = supabase
+  const mitgliederLaden = async () => {
+    const abfrage = (spalten: string) => sb.from('mitglieder').select(spalten).eq('org_id', orgId).order('erstellt_am')
+    const r = await abfrage('org_id,user_id,rolle,pilot_id,email,anzeigename,entzogen,erstellt_am')
+    // Spalte „entzogen“ existiert erst nach der Migration freischaltungen
+    return r.error?.code === '42703' ? abfrage('org_id,user_id,rolle,pilot_id,email,anzeigename,erstellt_am') : r
+  }
   return Promise.all([
-    supabase.from('mitglieder').select('org_id,user_id,rolle,pilot_id,email,anzeigename,erstellt_am').eq('org_id', orgId).order('erstellt_am'),
+    mitgliederLaden(),
     supabase.from('einladungen').select('id,org_id,email,rolle,pilot_id,erstellt_von,erstellt_am,angenommen_am').eq('org_id', orgId).order('erstellt_am', { ascending: false }),
   ])
 }
@@ -40,7 +49,7 @@ export function BenutzerPage() {
     if (!r) return
     const [m, e] = r
     setFehler(m.error || e.error ? dbFehlerText(m.error ?? e.error) : undefined)
-    if (!m.error) setMitglieder((m.data ?? []) as MitgliedZeile[])
+    if (!m.error) setMitglieder((m.data ?? []) as unknown as MitgliedZeile[])
     if (!e.error) setEinladungen((e.data ?? []) as EinladungZeile[])
   }, [])
   const laden = useCallback(async () => anwenden(await holen(orgId)), [orgId, anwenden])
@@ -127,6 +136,7 @@ function MitgliederCard({
   eigeneGeaendert: () => Promise<void>
 }) {
   const [entfernen, setEntfernen] = useState<MitgliedZeile | null>(null)
+  const [freischalten, setFreischalten] = useState<MitgliedZeile | null>(null)
   const [selbstRolle, setSelbstRolle] = useState<Rolle | null>(null)
   if (!supabase) return null
   const sb = supabase
@@ -162,6 +172,9 @@ function MitgliederCard({
                   </div>
                   <div className="break-all text-sm text-gray-600">{m.email}</div>
                   {m.erstellt_am && <div className="text-xs text-gray-500">Mitglied seit {fmtDatum(m.erstellt_am)}</div>}
+                  {m.rolle !== 'admin' && entzogenZusammenfassung(m.entzogen) && (
+                    <div className="mt-1 text-xs font-semibold text-warn">{entzogenZusammenfassung(m.entzogen)}</div>
+                  )}
                 </div>
                 <Select
                   label="Rolle"
@@ -180,9 +193,14 @@ function MitgliederCard({
                   placeholder="– kein Pilot –"
                   onChange={(e) => void pilotSetzen(m, e.target.value)}
                 />
-                <Button variant="secondary" icon={<UserMinus size={18} />} onClick={() => setEntfernen(m)} aria-label={`${mitgliedName(m)} entfernen`}>
-                  Entfernen
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" icon={<ListChecks size={18} />} onClick={() => setFreischalten(m)} aria-label={`Freischaltungen von ${mitgliedName(m)}`}>
+                    Freischaltungen
+                  </Button>
+                  <Button variant="secondary" icon={<UserMinus size={18} />} onClick={() => setEntfernen(m)} aria-label={`${mitgliedName(m)} entfernen`}>
+                    Entfernen
+                  </Button>
+                </div>
               </li>
             )
           })}
@@ -191,6 +209,15 @@ function MitgliederCard({
       <p className="mt-6 text-xs text-gray-600">
         Rollen: {ROLLEN.map((r) => `${r.label} – ${r.beschreibung}`).join(' · ')}. Der verknüpfte Pilot bestimmt, welche Einsätze und Stammdaten als „eigene“ gelten.
       </p>
+
+      <FreischaltungenDialog
+        mitglied={freischalten}
+        onClose={() => setFreischalten(null)}
+        onGespeichert={async (m) => {
+          await aendern(async () => ({ error: null }))
+          if (m.user_id === ichId) await eigeneGeaendert()
+        }}
+      />
 
       <Modal
         open={!!entfernen}

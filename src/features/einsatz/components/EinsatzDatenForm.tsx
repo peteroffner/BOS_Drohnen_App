@@ -8,7 +8,7 @@ import type { Einsatz, Flugart, Geraet, Mangel, OpenUnterkategorie, Organisation
 import { AmpelBadge, Badge, Button, Card, Checkbox, cx, Segmented, TextInput } from '../../../components/ui'
 import { fromLocalInput, toLocalInput } from '../../../lib/format'
 import { pilotStatus } from '../../../lib/stats'
-import { ART_OPTIONEN, FLUGART_ERKLAERUNG, FLUGART_LABEL, FLUGARTEN, GERAET_STATUS_LABEL, OPEN_UNTERKATEGORIEN, parseZahl, RECHTSGRUNDLAGE_LABEL } from '../logic/einsatz'
+import { ART_OPTIONEN, FLUGART_ERKLAERUNG, FLUGART_LABEL, FLUGARTEN, geraetAuswaehlbar, GERAET_STATUS_LABEL, OPEN_UNTERKATEGORIEN, parseZahl, RECHTSGRUNDLAGE_LABEL } from '../logic/einsatz'
 import { RolleAuswahl } from './RolleAuswahl'
 import { Sicherheitsabstaende } from './Sicherheitsabstaende'
 
@@ -164,11 +164,12 @@ export function EinsatzDatenForm({ start, org, piloten, geraete, maengel, einsae
             {geraete.map((g) => {
               const gewaehlt = e.geraetIds.includes(g.id)
               const nm = offeneMaengel(g.id)
+              const auswahl = geraetAuswaehlbar(g, verliehen.get(g.id))
               return (
                 <div key={g.id} className="py-1">
                   <Checkbox
                     checked={gewaehlt}
-                    disabled={gesperrt || ((g.status === 'ausser_dienst' || verliehen.has(g.id)) && !gewaehlt)}
+                    disabled={gesperrt || (!auswahl.ok && !gewaehlt)}
                     onChange={(v) => toggleGeraet(g, v)}
                     label={
                       <span className="flex flex-wrap items-center gap-2">
@@ -184,6 +185,7 @@ export function EinsatzDatenForm({ start, org, piloten, geraete, maengel, einsae
                       </span>
                     }
                   />
+                  {gewaehlt && auswahl.hinweis && <p className="ml-9 text-sm text-gray-600">{auswahl.hinweis}</p>}
                   {gewaehlt && g.status !== 'einsatzbereit' && (
                     <p className="ml-9 text-sm font-semibold text-warn">Achtung: Gerät ist nicht als einsatzbereit gemeldet.</p>
                   )}

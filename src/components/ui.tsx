@@ -108,14 +108,14 @@ export function Select({
   placeholder,
   className,
   ...rest
-}: SelectHTMLAttributes<HTMLSelectElement> & { label: ReactNode; hint?: ReactNode; options: { value: string; label: string }[]; placeholder?: string }) {
+}: SelectHTMLAttributes<HTMLSelectElement> & { label: ReactNode; hint?: ReactNode; options: { value: string; label: string; disabled?: boolean }[]; placeholder?: string }) {
   return (
     <Field label={label} hint={hint} className={className}>
       {(id) => (
         <select id={id} className="input" {...rest}>
           {placeholder !== undefined && <option value="">{placeholder}</option>}
           {options.map((o) => (
-            <option key={o.value} value={o.value}>
+            <option key={o.value} value={o.value} disabled={o.disabled}>
               {o.label}
             </option>
           ))}

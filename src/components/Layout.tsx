@@ -2,8 +2,8 @@ import { BookOpen, ClipboardList, Cog, Gauge, Home, Map, Plane, TriangleAlert, U
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { BenutzerBereich } from '../features/auth/BenutzerBereich'
-import { useRolle } from '../features/auth/kontext'
-import { darf, type Aktion } from '../lib/rechte'
+import { useEntzogen, useRolle } from '../features/auth/kontext'
+import { darf, modulErlaubt, type Aktion, type ModulKey } from '../lib/rechte'
 import { CLOUD } from '../lib/supabase'
 import { useOrg } from '../lib/useOrg'
 import { SyncStatusAnzeige } from '../sync/SyncStatusAnzeige'
@@ -12,25 +12,28 @@ import { SeitenFehlerGrenze } from './SeitenFehlerGrenze'
 import { seitenVorladen } from './seitenLaden'
 import { cx } from './ui'
 
-type NavEintrag = { to: string; label: string; icon: ReactNode; mobile?: boolean; nurCloud?: boolean; recht?: Aktion }
+type NavEintrag = { to: string; label: string; icon: ReactNode; mobile?: boolean; nurCloud?: boolean; recht?: Aktion; modul?: ModulKey }
 
 const NAV: NavEintrag[] = [
   { to: '/', label: 'Start', icon: <Home size={22} />, mobile: true },
-  { to: '/einsaetze', label: 'Einsätze', icon: <ClipboardList size={22} />, mobile: true },
-  { to: '/flugbuch', label: 'Flugbuch', icon: <BookOpen size={22} />, mobile: true },
-  { to: '/piloten', label: 'Piloten', icon: <Users size={22} />, mobile: true },
-  { to: '/geraete', label: 'Geräte', icon: <Plane size={22} /> },
-  { to: '/kalender', label: 'Kalender', icon: <CalendarDays size={22} /> },
-  { to: '/karte', label: 'Karte', icon: <Map size={22} /> },
-  { to: '/auswertung', label: 'Auswertung', icon: <Gauge size={22} /> },
-  { to: '/einstellungen', label: 'Einstellungen', icon: <Cog size={22} /> },
-  { to: '/benutzer', label: 'Benutzer', icon: <UserCog size={22} />, nurCloud: true, recht: 'benutzer.verwalten' },
+  { to: '/einsaetze', label: 'Einsätze', icon: <ClipboardList size={22} />, mobile: true, modul: 'modul.einsaetze' },
+  { to: '/flugbuch', label: 'Flugbuch', icon: <BookOpen size={22} />, mobile: true, modul: 'modul.flugbuch' },
+  { to: '/piloten', label: 'Piloten', icon: <Users size={22} />, mobile: true, modul: 'modul.piloten' },
+  { to: '/geraete', label: 'Geräte', icon: <Plane size={22} />, modul: 'modul.geraete' },
+  { to: '/kalender', label: 'Kalender', icon: <CalendarDays size={22} />, modul: 'modul.kalender' },
+  { to: '/karte', label: 'Karte', icon: <Map size={22} />, modul: 'modul.karte' },
+  { to: '/auswertung', label: 'Auswertung', icon: <Gauge size={22} />, modul: 'modul.auswertung' },
+  { to: '/einstellungen', label: 'Einstellungen', icon: <Cog size={22} />, modul: 'modul.einstellungen' },
+  { to: '/benutzer', label: 'Benutzer', icon: <UserCog size={22} />, nurCloud: true, recht: 'benutzer.verwalten', modul: 'modul.benutzer' },
 ]
 
 /** Navigation je nach Modus und Rolle */
 function useNav(): NavEintrag[] {
   const rolle = useRolle()
-  return NAV.filter((n) => (!n.nurCloud || CLOUD) && (!n.recht || darf(rolle, n.recht)))
+  const entzogen = useEntzogen()
+  return NAV.filter(
+    (n) => (!n.nurCloud || CLOUD) && (!n.recht || darf(rolle, n.recht, entzogen)) && (!n.modul || modulErlaubt(rolle, n.modul, entzogen)),
+  )
 }
 
 export function NotfallButton({ className }: { className?: string }) {
@@ -116,7 +119,10 @@ export function Layout() {
         </main>
 
         {/* Navigation unten (Smartphone) */}
-        <nav className="no-print fixed inset-x-0 bottom-0 z-[500] grid grid-cols-5 border-t border-linie bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+        <nav
+          style={{ gridTemplateColumns: `repeat(${nav.filter((n) => n.mobile).length + 1}, minmax(0, 1fr))` }}
+          className="no-print fixed inset-x-0 bottom-0 z-[500] grid border-t border-linie bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+        >
           {nav.filter((n) => n.mobile).map((n) => (
             <NavLink
               key={n.to}

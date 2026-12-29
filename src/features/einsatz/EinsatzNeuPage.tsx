@@ -19,8 +19,7 @@ interface Vorauswahl {
 /** Fluggerät-Vorauswahl (Standardgerät bzw. einziges verfügbares) – direkt aus der DB, damit nichts Veraltetes verwendet wird */
 async function ladeVorauswahl(orgId: string): Promise<Vorauswahl> {
   const geraete = await db.geraete.where('orgId').equals(orgId).toArray()
-  const verliehen = new Set((await db.ausleihen.where('status').equals('verliehen').toArray()).map((a) => a.geraetId))
-  const geraetIds = vorauswahlGeraete(geraete, verliehen)
+  const geraetIds = vorauswahlGeraete(geraete)
   return { orgId, geraetIds, payload: geraete.find((g) => g.id === geraetIds[0])?.payload }
 }
 

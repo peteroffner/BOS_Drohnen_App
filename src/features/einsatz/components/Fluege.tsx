@@ -1,13 +1,14 @@
 import { PlaneLanding, PlaneTakeoff, Pencil, Plus, ShieldAlert, Trash2 } from 'lucide-react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Einsatz, Flug, Geraet, Pilot } from '../../../db/types'
 import { Badge, Button, Card, Checkbox, EmptyState, Field, Modal, Select, TextInput } from '../../../components/ui'
-import { jetzt, neueId } from '../../../db/db'
+import { db, jetzt, neueId } from '../../../db/db'
 import { dauerMinuten } from '../../../lib/calc'
 import { fmtZeit, fromLocalInput, pilotName, toLocalInput } from '../../../lib/format'
 import type { FlugFreigabe } from '../logic/checkliste'
-import { akkuNummer, einsatzPiloten, formatLaufzeit, laufenderFlug, naechsteFlugNr, vorschlagPilotId } from '../logic/einsatz'
+import { akkuNummer, einsatzPiloten, geraetAuswaehlbar, formatLaufzeit, laufenderFlug, naechsteFlugNr, vorschlagPilotId } from '../logic/einsatz'
 import { aendereEinsatz } from '../data'
 import { pilotwechselText } from '../../../lib/stats'
 import { startpunktText } from '../../karte/startpunkt'
@@ -174,6 +175,9 @@ function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], 
   const [geraetId, setGeraetId] = useState(vorGeraet)
   const [akkuId, setAkkuId] = useState(f?.akkuId ?? '')
   const geraet = geraete.find((g) => g.id === geraetId)
+  const verliehen = useLiveQuery(async () => new Map((await db.ausleihen.where('status').equals('verliehen').toArray()).map((a) => [a.geraetId, a.empfaenger])), []) ?? new Map<string, string>()
+  const auswahl = (g: Geraet) => geraetAuswaehlbar(g, verliehen.get(g.id))
+  const hinweis = geraet ? auswahl(geraet) : undefined
   const akkus = (geraet?.akkus ?? []).filter((a) => a.art === 'drohne' && (a.status !== 'ausgemustert' || a.id === akkuId))
   const einsatzIds = einsatzPiloten(einsatz).map((r) => r.pilotId).filter((x): x is string => !!x)
   const felder = (
@@ -188,7 +192,14 @@ function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], 
           setGeraetId(e.target.value)
           setAkkuId('')
         }}
-        options={geraete.map((g) => ({ value: g.id, label: g.name }))}
+        options={geraete.map((g) => {
+          const a = auswahl(g)
+          // bereits eingetragenes Gerät (Korrektur) bleibt wählbar, auch wenn es inzwischen in Wartung ist
+          const bestehend = g.id === f?.geraetId
+          const zusatz = a.grund ? ` (${a.grund})` : a.hinweis ? ` (verliehen an ${verliehen.get(g.id) || 'andere Organisation'})` : ''
+          return { value: g.id, label: g.name + zusatz, disabled: !a.ok && !bestehend }
+        })}
+        hint={hinweis?.hinweis ?? (hinweis && !hinweis.ok && geraet?.id !== f?.geraetId ? `Gerät ${hinweis.grund} – bitte anderes Gerät wählen.` : undefined)}
       />
       <Select
         label="Akku"
@@ -199,7 +210,7 @@ function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], 
       />
     </>
   )
-  return { pilotId, geraetId, akkuId, felder }
+  return { pilotId, geraetId, akkuId, felder, geraetGesperrt: !!hinweis && !hinweis.ok && geraetId !== f?.geraetId }
 }
 
 function FlugStartModal({ einsatz, piloten, geraete, onClose }: { einsatz: Einsatz; piloten: Pilot[]; geraete: Geraet[]; onClose: () => void }) {
@@ -207,7 +218,7 @@ function FlugStartModal({ einsatz, piloten, geraete, onClose }: { einsatz: Einsa
   const sp = useStartpunkt(einsatz)
   const [zwischencheck, setZwischencheck] = useState(false)
   const weitererFlug = einsatz.fluege.length > 0
-  const ok = !!form.geraetId && (!!form.pilotId || !!einsatz.rollen.pilot?.name)
+  const ok = !!form.geraetId && !form.geraetGesperrt && (!!form.pilotId || !!einsatz.rollen.pilot?.name)
   return (
     <Modal
       open

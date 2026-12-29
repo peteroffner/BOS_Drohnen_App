@@ -16,12 +16,11 @@ async function mitgliedschaftLaden(session: Session): Promise<Mitgliedschaft | n
   } catch {
     /* ignorieren */
   }
-  const { data, error } = await supabase
-    .from('mitglieder')
-    .select('org_id,user_id,rolle,pilot_id,email,anzeigename')
-    .eq('user_id', session.user.id)
-    .limit(1)
-    .maybeSingle<MitgliedZeile>()
+  const abfrage = (spalten: string) =>
+    supabase!.from('mitglieder').select(spalten).eq('user_id', session.user.id).limit(1).maybeSingle<MitgliedZeile>()
+  let { data, error } = await abfrage('org_id,user_id,rolle,pilot_id,email,anzeigename,entzogen')
+  // Spalte „entzogen“ existiert erst nach der Migration freischaltungen: ohne sie weiterarbeiten
+  if (error?.code === '42703') ({ data, error } = await abfrage('org_id,user_id,rolle,pilot_id,email,anzeigename'))
   if (error) throw error
   return data ? zuMitgliedschaft(data, session.user.email ?? '') : null
 }
@@ -83,6 +82,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
     }
   }, [])
+
+  // Freischaltungen/Rolle können sich ändern: beim Zurückkehren in die App (höchstens alle 60 s) neu laden
+  const zuletzt = useRef(0)
+  useEffect(() => {
+    if (!userId) return
+    const beiSichtbar = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - zuletzt.current < 60_000) return
+      zuletzt.current = Date.now()
+      void laden()
+    }
+    document.addEventListener('visibilitychange', beiSichtbar)
+    return () => document.removeEventListener('visibilitychange', beiSichtbar)
+  }, [userId, laden])
 
   // Nur bei Benutzerwechsel laden (Token-Refresh liefert neue Session-Objekte mit gleicher userId)
   useEffect(() => {

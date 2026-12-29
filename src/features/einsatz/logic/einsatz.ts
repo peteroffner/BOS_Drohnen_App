@@ -99,13 +99,32 @@ export function vorschlagPilotId(e: Pick<Einsatz, 'rollen' | 'fluege'>): string 
   return einsatzPiloten(e).find((r) => r.pilotId)?.pilotId ?? ''
 }
 
+export interface GeraetAuswahl {
+  ok: boolean
+  /** dezenter Hinweis (kein Blocker), z. B. bei verliehenen Geräten */
+  hinweis?: string
+  /** Sperrgrund, wenn nicht auswählbar */
+  grund?: string
+}
+
 /**
- * Geräte-Vorauswahl für einen neuen Einsatz: Standardgerät (falls verfügbar),
- * sonst – wenn es genau ein verfügbares Gerät gibt – dieses.
- * Verfügbar = nicht außer Dienst und nicht verliehen.
+ * Ist ein Gerät für Einsatz/Flug auswählbar? Verliehene Geräte bleiben auswählbar (mit Hinweis) –
+ * auch ein verliehenes Gerät kann in den Einsatz gerufen werden. Gesperrt: Wartung/Reparatur und außer Dienst.
+ * `verliehenAn`: Empfänger der offenen Ausleihe (falls vorhanden).
  */
-export function vorauswahlGeraete(geraete: Pick<Geraet, 'id' | 'status' | 'standard'>[], verliehen: Set<string> | Map<string, unknown>): string[] {
-  const verfuegbar = geraete.filter((g) => g.status !== 'ausser_dienst' && !verliehen.has(g.id))
+export function geraetAuswaehlbar(g: Pick<Geraet, 'status'>, verliehenAn?: string): GeraetAuswahl {
+  if (g.status === 'wartung') return { ok: false, grund: 'in Wartung' }
+  if (g.status === 'ausser_dienst') return { ok: false, grund: 'außer Dienst' }
+  if (verliehenAn !== undefined) return { ok: true, hinweis: `Gerät ist derzeit an ${verliehenAn || 'eine andere Organisation'} verliehen – Einsatz wird trotzdem dokumentiert.` }
+  return { ok: true }
+}
+
+/**
+ * Geräte-Vorauswahl für einen neuen Einsatz: Standardgerät (falls auswählbar),
+ * sonst – wenn es genau ein auswählbares Gerät gibt – dieses. Verliehene Geräte zählen als auswählbar.
+ */
+export function vorauswahlGeraete(geraete: Pick<Geraet, 'id' | 'status' | 'standard'>[]): string[] {
+  const verfuegbar = geraete.filter((g) => geraetAuswaehlbar(g).ok)
   const std = verfuegbar.find((g) => g.standard)
   if (std) return [std.id]
   return verfuegbar.length === 1 ? [verfuegbar[0].id] : []

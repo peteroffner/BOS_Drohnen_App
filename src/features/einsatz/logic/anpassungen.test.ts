@@ -3,7 +3,7 @@ import type { Einsatz } from '../../../db/types'
 import { abstandsModus, abstandsRegel } from '../../../lib/calc'
 import { CHECKLISTE_V9 } from '../../../templates/checkliste_v9'
 import { findeItem, funkgeraeteVorschlaege, punktZustand, windyUrl, type Antworten } from './checkliste'
-import { einsatzPiloten, neuerEinsatz, rechtsgrundlageText, rollenNamen, vorauswahlGeraete, vorschlagPilotId } from './einsatz'
+import { einsatzPiloten, geraetAuswaehlbar, neuerEinsatz, rechtsgrundlageText, rollenNamen, vorauswahlGeraete, vorschlagPilotId } from './einsatz'
 
 const item = (id: string) => findeItem(CHECKLISTE_V9, id)!
 
@@ -99,10 +99,20 @@ describe('Piloten & Geräte', () => {
 
   it('vorauswahlGeraete', () => {
     const g = (id: string, extra: object = {}) => ({ id, status: 'einsatzbereit' as const, ...extra })
-    expect(vorauswahlGeraete([g('a'), g('b', { standard: true })], new Set())).toEqual(['b'])
-    expect(vorauswahlGeraete([g('a'), g('b')], new Set())).toEqual([])
-    expect(vorauswahlGeraete([g('a'), g('b', { status: 'ausser_dienst' })], new Set())).toEqual(['a'])
-    expect(vorauswahlGeraete([g('a'), g('b', { standard: true })], new Set(['b']))).toEqual(['a'])
+    expect(vorauswahlGeraete([g('a'), g('b', { standard: true })])).toEqual(['b'])
+    expect(vorauswahlGeraete([g('a'), g('b')])).toEqual([])
+    expect(vorauswahlGeraete([g('a'), g('b', { status: 'ausser_dienst' })])).toEqual(['a'])
+    expect(vorauswahlGeraete([g('a'), g('b', { standard: true })])).toEqual(['b'])
+    expect(vorauswahlGeraete([g('a', { status: 'wartung' }), g('b')])).toEqual(['b'])
+  })
+
+  it('geraetAuswaehlbar: verliehen bleibt wählbar, Wartung/außer Dienst gesperrt', () => {
+    expect(geraetAuswaehlbar({ status: 'einsatzbereit' })).toEqual({ ok: true })
+    const v = geraetAuswaehlbar({ status: 'einsatzbereit' }, 'FF Talheim')
+    expect(v.ok).toBe(true)
+    expect(v.hinweis).toContain('FF Talheim')
+    expect(geraetAuswaehlbar({ status: 'wartung' }, 'FF Talheim')).toEqual({ ok: false, grund: 'in Wartung' })
+    expect(geraetAuswaehlbar({ status: 'ausser_dienst' })).toEqual({ ok: false, grund: 'außer Dienst' })
   })
 
   it('neuer Einsatz: OPEN A2, VLOS', () => {

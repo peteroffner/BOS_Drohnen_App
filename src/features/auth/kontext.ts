@@ -1,7 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { createContext, useContext } from 'react'
 import { CLOUD } from '../../lib/supabase'
-import { darf, type Aktion, type Rolle } from '../../lib/rechte'
+import { darf, modulErlaubt, type Aktion, type ModulKey, type Rolle } from '../../lib/rechte'
 import type { Einsatz } from '../../db/types'
 import { einsatzRechte, istEigenerEinsatz, type EinsatzRechte, type Mitgliedschaft } from './logik'
 
@@ -43,8 +43,22 @@ export function useRolle(): Rolle | null {
   return m?.rolle ?? 'leser'
 }
 
+/** Vom Administrator entzogene Schlüssel des Benutzers (lokal: nichts entzogen). */
+export function useEntzogen(): readonly string[] {
+  const m = useMitgliedschaft()
+  // ältere Zwischenspeicher-Einträge kennen das Feld noch nicht
+  return CLOUD ? (m?.entzogen ?? KEINE) : KEINE
+}
+const KEINE: readonly string[] = []
+
+/** Darf der Benutzer die Aktion? (Rolle = Obergrenze, abzüglich entzogener Freischaltungen) */
 export function useDarf(aktion: Aktion): boolean {
-  return darf(useRolle(), aktion)
+  return darf(useRolle(), aktion, useEntzogen())
+}
+
+/** Ist das Modul (Seite) für den Benutzer freigeschaltet? */
+export function useModulErlaubt(modul: ModulKey): boolean {
+  return modulErlaubt(useRolle(), modul, useEntzogen())
 }
 
 /** Rechte am Einsatz für den aktuellen Benutzer (lokal: alles, soweit nicht abgeschlossen). */
@@ -52,5 +66,5 @@ export function useEinsatzRechte(e: Pick<Einsatz, 'erstelltVon' | 'rollen' | 'fl
   const rolle = useRolle()
   const m = useMitgliedschaft()
   if (!e) return { bearbeiten: false, loeschen: false, nachtrag: false }
-  return einsatzRechte(rolle, istEigenerEinsatz(e, m), e.status === 'abgeschlossen')
+  return einsatzRechte(rolle, istEigenerEinsatz(e, m), e.status === 'abgeschlossen', m?.entzogen)
 }

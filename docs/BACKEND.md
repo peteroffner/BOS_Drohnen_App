@@ -43,6 +43,13 @@ Schreiben je Tabelle gemäß Matrix in `rechte.ts`:
 - `organisationen`: update nur admin. `mitglieder`/`einladungen`: lesen alle Mitglieder (eigene Org), schreiben nur admin; ein Admin kann sich nicht selbst die Admin-Rolle entziehen, wenn er der letzte ist.
 - `leser`: nur lesen.
 
+## Freischaltungen (Migration `20261229000015_freischaltungen.sql`)
+Die **Rolle ist die Obergrenze**; der Administrator kann pro Benutzer Module/Funktionen nur **entziehen** (Admins sind nicht einschränkbar).
+- Spalte `mitglieder.entzogen text[]` (Modulschlüssel `modul.<name>` oder Aktionsschlüssel aus `rechte.ts`, max. 100). Kein direktes UPDATE (Spalten-Grant), nur RPC `mitglied_entzogen_setzen(p_user_id, p_entzogen)` (nur admin der gleichen Org, Ziel kein admin, Schlüssel `^([a-z]+\.)?[a-z_]+$`, dedupliziert). Beim Hochstufen zum admin wird die Liste geleert (`tg_mitglied_schutz`).
+- Server-Durchsetzung: Trigger `a_modul_sperre` (`tg_modul_schreibschutz`) sperrt SCHREIBEN (insert/update inkl. Grabstein) bei entzogenem Modul: `einsaetze`→`modul.einsaetze`, `piloten`→`modul.piloten`, `geraete/wartungen/maengel/ausleihen`→`modul.geraete`, `reservierungen/termine`→`modul.kalender`. Lesen bleibt erlaubt. Zusätzlich Funktionen: `einsatz.anlegen` (nur Neuanlage), `termin.verwalten`, `reservierung.beantragen`, `wartung.durchfuehren`, `geraet.verleihen`, `mangel.anlegen` (insert), `pilot.verwalten` (fremde Piloten/Neuanlage), `pilot.eigene_stammdaten`.
+- Nur im Client durchgesetzt (nicht eindeutig am Schreibvorgang erkennbar): `einsatz.alle_bearbeiten`, `einsatz.eigene_bearbeiten`, `einsatz.nachtrag`, `einsatz.abgeschlossen_bearbeiten`, `einsatz.endgueltig_loeschen`, `geraet.verwalten`, `mangel.beheben`, `reservierung.entscheiden/ausgeben`, `freigabe.erteilen`, `verleih.loeschen`, `export`, `daten.wiederherstellen`; Module `flugbuch`, `karte`, `auswertung`, `benutzer`, `einstellungen` (reine Seiten/Lesezugriffe). Für Admin-Funktionen sorgt weiterhin die Rolle/RLS.
+- Client: `darf(rolle, aktion, entzogen)`, `useDarf`, `useModulErlaubt`, Navigation und `ModulGuard` (Route zeigt „Kein Zugriff“). Baum: `src/lib/freigaben.ts`; UI: Benutzerverwaltung → „Freischaltungen“.
+
 ## Offline-Sync (Client)
 - Dexie bleibt die Datenquelle der UI (`useLiveQuery` unverändert).
 - Jede lokale Änderung an den synchronisierten Tabellen landet in einer **Outbox** (Dexie-Tabelle `outbox`: tabelle, id, op `put|delete`, zeit). Erfassung zentral (Dexie-Middleware/Hooks), nicht in den Feature-Modulen.

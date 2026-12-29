@@ -11,6 +11,8 @@ export interface Mitgliedschaft {
   rolle: Rolle
   pilotId: string | null
   anzeigename: string | null
+  /** Vom Administrator entzogene Modul-/Aktionsschlüssel (Rolle bleibt Obergrenze) */
+  entzogen: string[]
 }
 
 /** Zeile der Tabelle `mitglieder` (siehe docs/BACKEND.md) */
@@ -21,6 +23,8 @@ export interface MitgliedZeile {
   pilot_id: string | null
   email: string | null
   anzeigename: string | null
+  /** fehlt, solange die Migration freischaltungen noch nicht eingespielt ist */
+  entzogen?: string[] | null
   erstellt_am?: string
 }
 
@@ -44,6 +48,7 @@ export function zuMitgliedschaft(z: MitgliedZeile, fallbackEmail = ''): Mitglied
     rolle: z.rolle,
     pilotId: z.pilot_id ?? null,
     anzeigename: z.anzeigename ?? null,
+    entzogen: z.entzogen ?? [],
   }
 }
 
@@ -80,12 +85,17 @@ export interface EinsatzRechte {
 }
 
 /** Rechte an einem konkreten Einsatz. Rolle null = lokaler Modus = alles erlaubt. */
-export function einsatzRechte(rolle: Rolle | null | undefined, eigen: boolean, abgeschlossen: boolean): EinsatzRechte {
-  const darfAendern = darfEinsatzBearbeiten(rolle, eigen)
+export function einsatzRechte(
+  rolle: Rolle | null | undefined,
+  eigen: boolean,
+  abgeschlossen: boolean,
+  entzogen?: readonly string[] | null,
+): EinsatzRechte {
+  const darfAendern = darfEinsatzBearbeiten(rolle, eigen, entzogen)
   return {
     bearbeiten: !abgeschlossen && darfAendern,
-    loeschen: (!abgeschlossen && darfAendern) || darf(rolle, 'einsatz.endgueltig_loeschen'),
-    nachtrag: abgeschlossen && darf(rolle, 'einsatz.nachtrag') && darfAendern,
+    loeschen: (!abgeschlossen && darfAendern) || darf(rolle, 'einsatz.endgueltig_loeschen', entzogen),
+    nachtrag: abgeschlossen && darf(rolle, 'einsatz.nachtrag', entzogen) && darfAendern,
   }
 }
 

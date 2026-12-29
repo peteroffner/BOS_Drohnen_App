@@ -64,19 +64,79 @@ const MATRIX: Record<Aktion, Rolle[]> = {
   export: ['admin', 'teamleiter', 'pilot', 'leser'],
 }
 
-/** Ohne Rolle (lokaler Modus ohne Backend) ist alles erlaubt. */
-export function darf(rolle: Rolle | null | undefined, aktion: Aktion): boolean {
+/** Module (Seiten) – Schlüssel der Freischaltungen, siehe src/lib/freigaben.ts */
+export type ModulKey =
+  | 'modul.einsaetze'
+  | 'modul.flugbuch'
+  | 'modul.piloten'
+  | 'modul.geraete'
+  | 'modul.kalender'
+  | 'modul.karte'
+  | 'modul.auswertung'
+  | 'modul.benutzer'
+  | 'modul.einstellungen'
+
+/** Jede Aktion gehört genau einem Modul (Entzug des Moduls entzieht alle seine Aktionen). */
+export const AKTION_MODUL: Record<Aktion, ModulKey> = {
+  'einsatz.anlegen': 'modul.einsaetze',
+  'einsatz.alle_bearbeiten': 'modul.einsaetze',
+  'einsatz.eigene_bearbeiten': 'modul.einsaetze',
+  'einsatz.nachtrag': 'modul.einsaetze',
+  'einsatz.abgeschlossen_bearbeiten': 'modul.einsaetze',
+  'einsatz.endgueltig_loeschen': 'modul.einsaetze',
+  'termin.verwalten': 'modul.kalender',
+  'reservierung.beantragen': 'modul.kalender',
+  'reservierung.entscheiden': 'modul.kalender',
+  'reservierung.ausgeben': 'modul.kalender',
+  'pilot.verwalten': 'modul.piloten',
+  'pilot.eigene_stammdaten': 'modul.piloten',
+  'freigabe.erteilen': 'modul.piloten',
+  'geraet.verwalten': 'modul.geraete',
+  'geraet.verleihen': 'modul.geraete',
+  'verleih.loeschen': 'modul.geraete',
+  'wartung.durchfuehren': 'modul.geraete',
+  'mangel.anlegen': 'modul.geraete',
+  'mangel.beheben': 'modul.geraete',
+  'org.einstellungen': 'modul.einstellungen',
+  'benutzer.verwalten': 'modul.benutzer',
+  'daten.wiederherstellen': 'modul.auswertung',
+  export: 'modul.auswertung',
+}
+
+/** Erlaubt die ROLLE die Aktion (ohne individuelle Freischaltungen)? */
+export function rolleDarf(rolle: Rolle | null | undefined, aktion: Aktion): boolean {
   if (!rolle) return true
   return MATRIX[aktion].includes(rolle)
+}
+
+/**
+ * Ist das Modul für den Benutzer sichtbar/nutzbar? Entzogene Module sind aus.
+ * Administratoren und der lokale Modus (rolle null) sind nie eingeschränkt.
+ */
+export function modulErlaubt(rolle: Rolle | null | undefined, modul: ModulKey, entzogen?: readonly string[] | null): boolean {
+  if (!rolle || rolle === 'admin') return true
+  return !entzogen?.includes(modul)
+}
+
+/**
+ * Darf der Benutzer die Aktion? Die Rolle ist die Obergrenze; `entzogen` (vom Administrator
+ * pro Benutzer entzogene Modul-/Aktionsschlüssel) kann nur weiter einschränken.
+ * Ohne Rolle (lokaler Modus ohne Backend) ist alles erlaubt.
+ */
+export function darf(rolle: Rolle | null | undefined, aktion: Aktion, entzogen?: readonly string[] | null): boolean {
+  if (!rolle) return true
+  if (!MATRIX[aktion].includes(rolle)) return false
+  if (rolle === 'admin' || !entzogen?.length) return true
+  return !entzogen.includes(aktion) && !entzogen.includes(AKTION_MODUL[aktion])
 }
 
 /**
  * Darf der Benutzer diesen (nicht abgeschlossenen) Einsatz bearbeiten?
  * eigen = selbst angelegt (createdBy) ODER als Pilot im Einsatz/in einem Flug eingetragen.
  */
-export function darfEinsatzBearbeiten(rolle: Rolle | null | undefined, eigen: boolean): boolean {
+export function darfEinsatzBearbeiten(rolle: Rolle | null | undefined, eigen: boolean, entzogen?: readonly string[] | null): boolean {
   if (!rolle) return true
-  return darf(rolle, 'einsatz.alle_bearbeiten') || (eigen && darf(rolle, 'einsatz.eigene_bearbeiten'))
+  return darf(rolle, 'einsatz.alle_bearbeiten', entzogen) || (eigen && darf(rolle, 'einsatz.eigene_bearbeiten', entzogen))
 }
 
 export const rollenLabel = (r: Rolle) => ROLLEN.find((x) => x.value === r)?.label ?? r
