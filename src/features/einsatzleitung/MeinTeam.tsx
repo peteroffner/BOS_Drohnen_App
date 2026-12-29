@@ -1,4 +1,4 @@
-import { LocateFixed } from 'lucide-react'
+import { LocateFixed, MapPin } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Checkbox, cx, Modal, Select, TextInput } from '../../components/ui'
 import type { Auftrag, GeoPunkt, LageObjekt, TeamStatus } from '../../db/types'
@@ -8,7 +8,7 @@ import { FOTOS_VERFUEGBAR, fotoHochladen, objektSpeichern, positionSenden, teamS
 import { Fehler } from './Fehler'
 import { FotoKnopf } from './FotosReiter'
 import { LageFehler, MAX_NAME, TEAM_STATUS_LABEL, type LageRechte, type LageTeam } from './logik'
-import { fehlerText, useAktion } from './ui'
+import { fehlerText, positionText, useAktion } from './ui'
 
 const KNOEPFE: { status: TeamStatus; label: string }[] = [
   { status: 'bereit', label: 'Bereit' },
@@ -41,6 +41,7 @@ export function MeinTeam({
   rechte,
   onGebiet,
   onPosition,
+  onPositionAendern,
 }: {
   lageId: string
   /** die eigenen Teams (nicht leer) */
@@ -50,6 +51,7 @@ export function MeinTeam({
   rechte: LageRechte
   onGebiet: (o: LageObjekt) => void
   onPosition: (p: GeoPunkt) => void
+  onPositionAendern: (t: LageTeam) => void
 }) {
   const wer = useAkteur()
   const [wahl, setWahl] = useState('')
@@ -134,7 +136,7 @@ export function MeinTeam({
       )}
       <p className="text-sm text-gray-600">
         Status: <strong className="text-anthrazit">{TEAM_STATUS_LABEL[team.status]}</strong>
-        {team.position?.zeit && ` · Position gesendet ${fmtZeit(team.position.zeit)}`}
+        {team.position?.zeit && ` · ${team.position.quelle === 'manuell' ? positionText(team.position, fmtZeit) : `Position gesendet ${fmtZeit(team.position.zeit)}`}`}
       </p>
 
       {meine.length === 0 && <p className="text-sm text-gray-600">Derzeit kein offener Auftrag.</p>}
@@ -179,6 +181,9 @@ export function MeinTeam({
               Befund melden (Foto)
             </Button>
           </div>
+          <Button variant="secondary" className="min-h-14" icon={<MapPin size={20} />} onClick={() => onPositionAendern(team)}>
+            Position ändern
+          </Button>
           <Checkbox
             checked={auto}
             onChange={(an) => setAutoFuer(an ? einsatzId : '')}

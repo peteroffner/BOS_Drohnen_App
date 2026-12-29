@@ -1,4 +1,4 @@
-import { PencilRuler } from 'lucide-react'
+import { MapPin, PencilRuler } from 'lucide-react'
 import { Button, cx, Modal, Segmented, TextArea } from '../../components/ui'
 import type { AuftragArt, AuftragPrioritaet, LageObjekt } from '../../db/types'
 import { auftragAendern, auftragErteilen, useAkteur } from './data'
@@ -43,6 +43,7 @@ export function AuftragDialog({
   gebiete,
   nachbearbeiten,
   onZeichnen,
+  onGebiet,
   onClose,
 }: {
   lageId: string
@@ -53,12 +54,16 @@ export function AuftragDialog({
   /** beendete Lage: auch abgemeldete Teams wählbar */
   nachbearbeiten?: boolean
   onZeichnen: () => void
+  /** Gebiets-Popup (Koordinaten/KML) öffnen */
+  onGebiet: (o: LageObjekt) => void
   onClose: () => void
 }) {
   const wer = useAkteur()
   const { fehler, laeuft, ausfuehren } = useAktion()
   const angemeldet = nachbearbeiten || entwurf.id ? teams : teams.filter((t) => t.status !== 'abgemeldet')
   const teamDa = angemeldet.some((t) => t.einsatzId === entwurf.einsatzId) || (!!entwurf.id && !entwurf.einsatzId)
+  const extern = angemeldet.find((t) => t.einsatzId === entwurf.einsatzId)?.extern
+  const gebiet = gebiete.find((g) => g.id === entwurf.gebietId)
   const titel = entwurf.id ? 'Auftrag bearbeiten' : 'Auftrag erteilen'
   const setze = (teil: Partial<AuftragEntwurf>) => onChange({ ...entwurf, ...teil })
 
@@ -92,7 +97,7 @@ export function AuftragDialog({
           ) : (
             <div role="radiogroup" aria-label="Team" className="grid gap-2 sm:grid-cols-3">
               {angemeldet.map((t) => (
-                <Wahl key={t.einsatzId} aktiv={entwurf.einsatzId === t.einsatzId} onClick={() => setze({ einsatzId: t.einsatzId })} titel={t.teamName} info={TEAM_STATUS_LABEL[t.status]} />
+                <Wahl key={t.einsatzId} aktiv={entwurf.einsatzId === t.einsatzId} onClick={() => setze({ einsatzId: t.einsatzId })} titel={t.teamName} info={t.extern ? `extern · ${TEAM_STATUS_LABEL[t.status]}` : TEAM_STATUS_LABEL[t.status]} />
               ))}
             </div>
           )}
@@ -109,6 +114,16 @@ export function AuftragDialog({
             Neues Gebiet zeichnen
           </Button>
         </div>
+        {extern && (
+          <div role="note" className="flex flex-col items-start gap-2 rounded-md bg-warn-bg px-3 py-2 text-sm font-semibold text-warn">
+            <span>Externes Team ohne App: Auftrag per Funk/Telefon übermitteln, Gebiet per Koordinaten/KML weitergeben.</span>
+            {gebiet && (
+              <Button variant="secondary" className="max-w-full" icon={<MapPin size={18} />} onClick={() => onGebiet(gebiet)}>
+                <span className="truncate">{gebiet.name}: Koordinaten/KML</span>
+              </Button>
+            )}
+          </div>
+        )}
         <Segmented label="3. Art des Auftrags" value={entwurf.art} onChange={(art) => setze({ art })} options={optionen(AUFTRAG_ART_LABEL)} />
         <Segmented label="4. Priorität" value={entwurf.prioritaet} onChange={(prioritaet) => setze({ prioritaet })} options={optionen(PRIORITAET_LABEL)} />
         <TextArea label="5. Hinweise an das Team" value={entwurf.hinweise} maxLength={MAX_TEXT} onChange={(e) => setze({ hinweise: e.target.value })} />

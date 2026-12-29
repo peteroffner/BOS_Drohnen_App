@@ -11,6 +11,7 @@ export function AuftragKarte({
   auftrag: a,
   gebiet,
   teamName,
+  extern,
   erlaubt,
   onGebiet,
   onBearbeiten,
@@ -18,6 +19,8 @@ export function AuftragKarte({
   auftrag: Auftrag
   gebiet?: LageObjekt
   teamName: string
+  /** Team ohne App: Gebiet muss weitergegeben werden */
+  extern?: boolean
   /** Status, die der Benutzer setzen darf */
   erlaubt: AuftragStatus[]
   onGebiet: (o: LageObjekt) => void
@@ -40,6 +43,7 @@ export function AuftragKarte({
       <p className="mt-1 text-xs text-gray-600">
         Erteilt von {a.erteiltVon} um {fmtZeit(a.erteiltAm)}
       </p>
+      {extern && <p className="mt-1 text-xs font-semibold text-warn">Externes Team ohne App – Gebiet per Koordinaten/KML weitergeben.</p>}
       {gebiet && (
         <Button variant="secondary" className="mt-2 max-w-full" icon={<MapPin size={18} />} onClick={() => onGebiet(gebiet)}>
           <span className="truncate">{gebiet.name}: Koordinaten</span>
@@ -102,6 +106,7 @@ export function AuftraegeReiter({
           auftrag={a}
           gebiet={objekte.find((o) => o.id === a.gebietId)}
           teamName={teams.find((t) => t.einsatzId === a.einsatzId)?.teamName ?? 'ohne Team'}
+          extern={!!teams.find((t) => t.einsatzId === a.einsatzId)?.extern}
           erlaubt={erlaubteStatus(rechte, !!a.einsatzId && eigene.has(a.einsatzId))}
           onGebiet={onGebiet}
           onBearbeiten={rechte.nachbearbeiten ? () => onBearbeiten(a) : undefined}

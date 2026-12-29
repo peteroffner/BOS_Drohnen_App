@@ -9,6 +9,8 @@ import { fmtKoordinaten, koordinatenParsen } from './koordinaten'
 import { KoordinatenEingabe } from './KoordinatenEingabe'
 import { PunktVorschau } from './LageKarte'
 import { AUFTRAG_ART_LABEL, AUFTRAG_STATUS_LABEL, MAX_NAME, MAX_NOTIZ, OBJEKT_ART_LABEL, type LageTeam } from './logik'
+import { istSymbol } from './symbole'
+import { SymbolWahl } from './SymbolWahl'
 import { AUFTRAG_STATUS_FARBE, GEBIET_FARBE, useAktion } from './ui'
 
 function herunterladen(dateiname: string, inhalt: string) {
@@ -181,6 +183,7 @@ function ObjektBearbeiten({
   const [name, setName] = useState(objekt.name)
   const [notiz, setNotiz] = useState(objekt.notiz ?? '')
   const [farbe, setFarbe] = useState(objekt.farbe)
+  const [symbol, setSymbol] = useState(istSymbol(objekt.symbol) ? objekt.symbol : undefined)
   const g = objekt.geometrie
   const [vorbelegt] = useState(() => (g.typ === 'punkt' ? fmtKoordinaten(g) : ''))
   const [koordinaten, setKoordinaten] = useState(vorbelegt)
@@ -191,7 +194,7 @@ function ObjektBearbeiten({
   const speichern = async () => {
     const ok = await ausfuehren(() =>
       objektSpeichern(
-        { id: objekt.id, lageId: objekt.lageId, art, name, notiz, farbe, geometrie: geaendert && eingegeben ? { typ: 'punkt', ...eingegeben } : objekt.geometrie },
+        { id: objekt.id, lageId: objekt.lageId, art, name, notiz, farbe, symbol, geometrie: geaendert && eingegeben ? { typ: 'punkt', ...eingegeben } : objekt.geometrie },
         wer,
       ),
     )
@@ -222,7 +225,8 @@ function ObjektBearbeiten({
         {!polygon && (
           <>
             <KoordinatenEingabe wert={koordinaten} onChange={setKoordinaten} />
-            {eingegeben && <PunktVorschau punkt={eingegeben} art={art} />}
+            {eingegeben && <PunktVorschau punkt={eingegeben} art={art} symbol={symbol} farbe={farbe} />}
+            <SymbolWahl wert={symbol} art={art} onChange={setSymbol} />
           </>
         )}
         {polygon && (

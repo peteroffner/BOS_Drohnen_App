@@ -5,13 +5,14 @@
 import L from 'leaflet'
 import { useEffect, useMemo, useRef } from 'react'
 import { CircleMarker, MapContainer, Marker, Polygon, Polyline, Tooltip, useMap, useMapEvents } from 'react-leaflet'
-import type { GeoPunkt, LageGeometrie, LageObjekt, LageObjektArt, TeamStatus } from '../../db/types'
+import type { GeoPunkt, LageGeometrie, LageObjekt, LageObjektArt, LageSymbol, TeamStatus } from '../../db/types'
 import { OESTERREICH_MITTE, OESTERREICH_ZOOM } from '../karte/geo'
 import { GroesseBeobachten, OsmKacheln } from '../karte/KartenLayer'
 import { farbePruefen, kantenMitte, MAX_POLYGON_PUNKTE, punktEinfuegen, punktGueltig, punktVerschieben, TEAM_STATUS_LABEL, type LageTeam } from './logik'
+import { symbolInhalt } from './symbole'
 import { GEBIET_FARBE, TEAM_STATUS_FARBE } from './ui'
 
-export type KartenModus = 'ansicht' | 'gebiet' | 'punkt' | 'form'
+export type KartenModus = 'ansicht' | 'gebiet' | 'punkt' | 'form' | 'team'
 
 /** Arbeitskopie beim Ändern von Position bzw. Form */
 export interface FormBearbeitung {
@@ -24,27 +25,47 @@ export interface FormBearbeitung {
 const svg = (inhalt: string) =>
   `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inhalt}</svg>`
 
-const icon = (farbe: string, inhalt: string, form: string, anker: [number, number] = [17, 17]) =>
+const icon = (farbe: string, inhalt: string, form: string, anker: [number, number] = [17, 17], rand = '3px solid #fff') =>
   L.divIcon({
     className: '',
     iconSize: [34, 34],
     iconAnchor: anker,
-    html: `<div style="width:34px;height:34px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:${farbe};border:3px solid #fff;border-radius:${form};box-shadow:0 1px 4px rgba(0,0,0,.5)">${inhalt}</div>`,
+    html: `<div style="width:34px;height:34px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:${farbe};border:${rand};border-radius:${form};box-shadow:0 1px 4px rgba(0,0,0,.5)">${inhalt}</div>`,
   })
 
-const PUNKT_ICON: Record<LageObjektArt, L.DivIcon> = {
-  poi: icon('#1d5fa8', svg('<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9"/>'), '50%'),
-  gefahr: icon('#8a5a00', svg('<path d="M12 4 2 20h20z"/><path d="M12 10v4M12 17v.5"/>'), '8px'),
-  startpunkt: icon('#101010', svg('<path d="M7 5v14M17 5v14M7 12h10"/>'), '8px'),
-  befund: icon('#a81010', svg('<path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/>'), '50% 50% 50% 0', [0, 34]),
-  sperrzone: icon('#a81010', svg('<circle cx="12" cy="12" r="8"/><path d="M6 6l12 12"/>'), '50%'),
-  suchgebiet: icon('#1d5fa8', svg('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>'), '50%'),
+/** Grundfarbe und Form je Art */
+const PUNKT_STIL: Record<LageObjektArt, { farbe: string; form: string; anker?: [number, number] }> = {
+  poi: { farbe: '#1d5fa8', form: '50%' },
+  gefahr: { farbe: '#8a5a00', form: '8px' },
+  startpunkt: { farbe: '#101010', form: '8px' },
+  befund: { farbe: '#a81010', form: '50% 50% 50% 0', anker: [0, 34] },
+  sperrzone: { farbe: '#a81010', form: '50%' },
+  suchgebiet: { farbe: '#1d5fa8', form: '50%' },
+}
+
+const punktIcons = new Map<string, L.DivIcon>()
+/** Ins HTML gelangen nur feste Zeichenketten und eine geprüfte #rrggbb-Farbe */
+function punktIcon(art: LageObjektArt, symbol?: unknown, farbe?: string): L.DivIcon {
+  const stil = Object.hasOwn(PUNKT_STIL, art) ? PUNKT_STIL[art] : PUNKT_STIL.poi
+  const hintergrund = farbe && /^#[0-9a-fA-F]{6}$/.test(farbe) ? farbe : stil.farbe
+  const inhalt = svg(symbolInhalt(symbol, art))
+  const key = `${stil.form}|${hintergrund}|${inhalt}`
+  let i = punktIcons.get(key)
+  if (!i) punktIcons.set(key, (i = icon(hintergrund, inhalt, stil.form, stil.anker)))
+  return i
 }
 
 const DROHNE = svg('<circle cx="5" cy="5" r="3"/><circle cx="19" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M7 7l10 10M17 7 7 17"/>')
-const TEAM_ICON = Object.fromEntries(
-  Object.entries(TEAM_STATUS_FARBE).map(([s, f]) => [s, icon(f.hex, DROHNE, '50%')]),
-) as Record<TeamStatus, L.DivIcon>
+const teamIcons = (rand?: string) =>
+  Object.fromEntries(Object.entries(TEAM_STATUS_FARBE).map(([s, f]) => [s, icon(f.hex, DROHNE, '50%', [17, 17], rand)])) as Record<TeamStatus, L.DivIcon>
+const TEAM_ICON = teamIcons()
+/** externe Teams ohne App: gestrichelter Rand */
+const EXTERN_ICON = teamIcons('3px dashed #101010;outline:2px solid #fff')
+
+const teamIcon = (t: Pick<LageTeam, 'status' | 'extern'>) => {
+  const satz = t.extern ? EXTERN_ICON : TEAM_ICON
+  return satz[t.status] ?? satz.bereit
+}
 
 const paar = (p: GeoPunkt): [number, number] => [p.lat, p.lng]
 
@@ -130,7 +151,7 @@ function Bearbeitung({ form, onForm }: { form: FormBearbeitung; onForm: (teil: P
   if (g.typ === 'punkt') {
     const ziehen = (e: L.LeafletEvent) => onForm({ geometrie: { typ: 'punkt', ...lage(e) } })
     return (
-      <Marker position={paar(g)} icon={PUNKT_ICON[form.objekt.art] ?? PUNKT_ICON.poi} draggable autoPan zIndexOffset={2000} eventHandlers={{ drag: ziehen, dragend: ziehen }}>
+      <Marker position={paar(g)} icon={punktIcon(form.objekt.art, form.objekt.symbol, form.objekt.farbe)} draggable autoPan zIndexOffset={2000} eventHandlers={{ drag: ziehen, dragend: ziehen }}>
         <Tooltip direction="top" offset={[0, -18]}>
           {form.objekt.name}
         </Tooltip>
@@ -220,14 +241,27 @@ function ZumPunkt({ punkt }: { punkt: GeoPunkt }) {
 }
 
 /** Kleine Karte im Bearbeiten-Dialog, die der eingegebenen Position folgt */
-export function PunktVorschau({ punkt, art }: { punkt: GeoPunkt; art: LageObjektArt }) {
+export function PunktVorschau({
+  punkt,
+  art,
+  symbol,
+  farbe,
+  team,
+}: {
+  punkt: GeoPunkt
+  art: LageObjektArt
+  symbol?: LageSymbol
+  farbe?: string
+  /** Vorschau einer Teamposition */
+  team?: Pick<LageTeam, 'status' | 'extern'>
+}) {
   return (
     <div className="relative isolate z-0 h-44 shrink-0 overflow-hidden rounded-md border border-linie" data-testid="punktvorschau">
       <MapContainer center={paar(punkt)} zoom={15} scrollWheelZoom={false} className="h-full w-full">
         <OsmKacheln />
         <GroesseBeobachten />
         <Folgen punkt={punkt} />
-        <Marker position={paar(punkt)} icon={PUNKT_ICON[art] ?? PUNKT_ICON.poi} interactive={false} keyboard={false} />
+        <Marker position={paar(punkt)} icon={team ? teamIcon(team) : punktIcon(art, symbol, farbe)} interactive={false} keyboard={false} />
       </MapContainer>
     </div>
   )
@@ -240,6 +274,21 @@ function Folgen({ punkt }: { punkt: GeoPunkt }) {
     map.setView([lat, lng], map.getZoom(), { animate: false })
   }, [map, lat, lng])
   return null
+}
+
+/** Ziehbarer Marker im Modus „Position ändern“ (ein Tippen auf die Karte versetzt ihn ebenfalls) */
+function TeamZiehen({ team, punkt, onPunkt }: { team: LageTeam; punkt: GeoPunkt; onPunkt: (p: GeoPunkt) => void }) {
+  const ziehen = (e: L.LeafletEvent) => {
+    const p = (e.target as L.Marker).getLatLng().wrap()
+    onPunkt({ lat: p.lat, lng: p.lng })
+  }
+  return (
+    <Marker position={paar(punkt)} icon={teamIcon(team)} draggable autoPan zIndexOffset={2000} eventHandlers={{ drag: ziehen, dragend: ziehen }}>
+      <Tooltip direction="top" offset={[0, -18]}>
+        {team.teamName}
+      </Tooltip>
+    </Marker>
+  )
 }
 
 export function LageKarte({
@@ -255,6 +304,9 @@ export function LageKarte({
   onForm,
   onPunkt,
   onObjekt,
+  beschriftung,
+  teamZug,
+  onTeam,
 }: {
   mitte?: GeoPunkt
   objekte: LageObjekt[]
@@ -272,10 +324,16 @@ export function LageKarte({
   onForm: (teil: Partial<FormBearbeitung>) => void
   onPunkt: (p: GeoPunkt) => void
   onObjekt: (o: LageObjekt) => void
+  /** Namen dauerhaft anzeigen (sonst nur bei Berührung/Maus) */
+  beschriftung: boolean
+  /** im Modus 'team': Team, dessen Position gerade geändert wird */
+  teamZug?: { team: LageTeam; punkt?: GeoPunkt }
+  onTeam: (t: LageTeam) => void
 }) {
   const sichtbar = useMemo(() => objekte.filter(darstellbar), [objekte])
   const formAktiv = modus === 'form' ? form : undefined
-  const teamsMitPosition = teams.filter((t) => t.status !== 'abgemeldet' && punktGueltig(t.position))
+  const zug = modus === 'team' ? teamZug : undefined
+  const teamsMitPosition = teams.filter((t) => t.status !== 'abgemeldet' && punktGueltig(t.position) && t.einsatzId !== zug?.team.einsatzId)
   const alle = useMemo(
     () => [
       ...sichtbar.flatMap((o) => (o.geometrie.typ === 'punkt' ? [o.geometrie] : o.geometrie.punkte)),
@@ -288,13 +346,13 @@ export function LageKarte({
     <MapContainer center={OESTERREICH_MITTE} zoom={OESTERREICH_ZOOM} scrollWheelZoom className="h-full w-full">
       <OsmKacheln />
       <GroesseBeobachten />
-      <Klicks aktiv={modus === 'gebiet' || modus === 'punkt'} onKlick={onPunkt} />
+      <Klicks aktiv={modus === 'gebiet' || modus === 'punkt' || modus === 'team'} onKlick={onPunkt} />
       <Ausschnitt mitte={mitte} punkte={alle} />
       {sichtbar.map((o) => {
         if (o.id === formAktiv?.objekt.id) return null
         const g = o.geometrie
         // im Zeichenmodus nicht anklickbar, damit Tippen Punkte setzt (Neuaufbau über key)
-        const key = `${o.id}-${bearbeiten}`
+        const key = `${o.id}-${bearbeiten}-${beschriftung}`
         const events = { click: () => onObjekt(o) }
         if (g.typ === 'polygon') {
           const farbe = objektFarbe(o)
@@ -307,32 +365,41 @@ export function LageKarte({
               eventHandlers={events}
               pathOptions={{ color: farbe, fillColor: farbe, weight: sperre ? 4 : 3, fillOpacity: sperre ? 0.3 : 0.15, dashArray: sperre ? '10 7' : undefined }}
             >
-              <Tooltip permanent direction="center">
+              <Tooltip permanent={beschriftung} sticky={!beschriftung} direction="center">
                 {o.name}
               </Tooltip>
             </Polygon>
           )
         }
         return (
-          <Marker key={key} position={paar(g)} icon={PUNKT_ICON[o.art] ?? PUNKT_ICON.poi} interactive={!bearbeiten}
+          <Marker key={key} position={paar(g)} icon={punktIcon(o.art, o.symbol, o.farbe)} interactive={!bearbeiten}
             eventHandlers={events}
             keyboard={!bearbeiten}
             // Befunde entstehen am Standort des Teams – nicht vom Team-Marker verdecken lassen
             zIndexOffset={o.art === 'befund' ? 1000 : 0}
           >
-            <Tooltip direction="top" offset={o.art === 'befund' ? [17, -34] : [0, -18]}>
+            <Tooltip permanent={beschriftung} direction="top" offset={o.art === 'befund' ? [17, -34] : [0, -18]}>
               {o.name}
             </Tooltip>
           </Marker>
         )
       })}
       {teamsMitPosition.map((t) => (
-        <Marker key={`${t.einsatzId}-${bearbeiten}`} position={paar(t.position!)} icon={TEAM_ICON[t.status] ?? TEAM_ICON.bereit} interactive={!bearbeiten} zIndexOffset={500}>
-          <Tooltip permanent direction="bottom" offset={[0, 16]}>
+        <Marker
+          key={`${t.einsatzId}-${bearbeiten}-${beschriftung}`}
+          position={paar(t.position!)}
+          icon={teamIcon(t)}
+          interactive={!bearbeiten}
+          keyboard={!bearbeiten}
+          zIndexOffset={500}
+          eventHandlers={{ click: () => onTeam(t) }}
+        >
+          <Tooltip permanent={beschriftung} direction="bottom" offset={[0, 16]}>
             {t.teamName} · {TEAM_STATUS_LABEL[t.status]}
           </Tooltip>
         </Marker>
       ))}
+      {zug?.punkt && <TeamZiehen team={zug.team} punkt={zug.punkt} onPunkt={onPunkt} />}
       {eigene && <CircleMarker center={paar(eigene)} radius={6} interactive={false} pathOptions={{ color: '#fff', weight: 3, fillColor: '#1f7a3a', fillOpacity: 1 }} />}
       {modus === 'punkt' && vorschau && <VorschauPunkt punkt={vorschau} />}
       {zeigen && <ZumPunkt punkt={zeigen} />}

@@ -1,7 +1,7 @@
 /** Gemeinsame Anzeige-Werte der Einsatzleitung */
 import { useEffect, useState } from 'react'
 import type { AuftragPrioritaet, AuftragStatus, LageObjektArt, TeamStatus } from '../../db/types'
-import { LageFehler } from './logik'
+import { LageFehler, type LageTeam } from './logik'
 
 export type BadgeFarbe = 'grau' | 'rot' | 'gelb' | 'gruen'
 
@@ -18,6 +18,9 @@ export const PRIORITAET_FARBE: Record<AuftragPrioritaet, BadgeFarbe> = { normal:
 
 /** Flächenfarben der Gebiete */
 export const GEBIET_FARBE: Partial<Record<LageObjektArt, string>> = { sperrzone: '#a81010', suchgebiet: '#1d5fa8' }
+
+export const positionText = (p: NonNullable<LageTeam['position']>, fmt: (iso: string) => string): string =>
+  `Position ${p.quelle === 'manuell' ? 'manuell gesetzt ' : ''}${fmt(p.zeit)}`
 
 export function fehlerText(e: unknown): string {
   if (e instanceof LageFehler) return e.message

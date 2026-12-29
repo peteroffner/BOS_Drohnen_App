@@ -20,6 +20,7 @@ import type {
   LageMedium,
   LageObjekt,
   LageObjektArt,
+  LageSymbol,
   LageTagebuch,
   LageTeamStatus,
   TagebuchArt,
@@ -35,6 +36,7 @@ import {
   AUFTRAG_ART_LABEL,
   AUFTRAG_STATUS_LABEL,
   LageFehler,
+  MAX_EXTERN,
   MAX_NAME,
   MAX_NOTIZ,
   MAX_TEAMNAME,
@@ -44,18 +46,22 @@ import {
   TEAM_STATUS_LABEL,
   auftraegeSortieren,
   detailsPruefen,
+  externeTeamId,
   farbePruefen,
   geometriePruefen,
+  istExternId,
   lageRechte,
   loeschZeitpunkt,
   punktPruefen,
   teamId,
   teamsZusammenfuehren,
   text,
+  type ExternAngaben,
   type LageRechte,
   type LageTeam,
   type MitgliedZugang,
 } from './logik'
+import { istSymbol } from './symbole'
 
 export const FOTOS_VERFUEGBAR = CLOUD
 const BUCKET = 'lage-medien'
@@ -371,8 +377,13 @@ export async function lageReaktivieren(lageId: string, wer: Akteur): Promise<voi
 
 /** Teamdatensatz lesen-ändern-schreiben (innerhalb einer Transaktion) */
 async function teamSchreiben(lage: Lage, einsatzId: string, wer: Akteur, aenderung: Partial<LageTeamStatus>): Promise<void> {
-  const id = teamId(lage.id, einsatzId)
+  const extern = istExternId(lage.id, einsatzId)
+  const id = extern ? einsatzId : teamId(lage.id, einsatzId)
   const alt = await db.lage_teams.get(id)
+  if (extern) {
+    if (!alt) throw new LageFehler('Das externe Team wurde nicht gefunden.')
+    if (!lageRechte(lage, wer).fuehren) throw new LageFehler('Externe Teams verwaltet nur die Einsatzleitung.')
+  }
   await db.lage_teams.put({
     ...(alt ?? { id, orgId: lage.orgId, lageId: lage.id, einsatzId, status: 'bereit' as const, statusZeit: jetzt() }),
     ...aenderung,
@@ -424,7 +435,7 @@ export async function einsatzTrennen(lageId: string, einsatzId: string, wer: Akt
 export async function teamStatusSetzen(lageId: string, einsatzId: string, status: TeamStatus, wer: Akteur): Promise<void> {
   await db.transaction('rw', TEAM_TABELLEN(), async () => {
     const lage = await aktiveLage(lageId)
-    const alt = await db.lage_teams.get(teamId(lageId, einsatzId))
+    const alt = await db.lage_teams.get(istExternId(lageId, einsatzId) ? einsatzId : teamId(lageId, einsatzId))
     await teamSchreiben(lage, einsatzId, wer, { status, statusZeit: jetzt() })
     if (alt?.status !== status) await protokollieren(lage, wer, 'status', `${await teamName(lageId, einsatzId)}: ${TEAM_STATUS_LABEL[status]}`)
   })
@@ -445,8 +456,58 @@ export async function positionSenden(
         ...p,
         genauigkeitM: Number.isFinite(position.genauigkeitM) ? Math.round(position.genauigkeitM!) : undefined,
         zeit: position.zeit ?? jetzt(),
+        quelle: 'gps',
       },
     })
+  })
+}
+
+/** Teamposition von Hand setzen (Einsatzleitung oder Mitglied des Teams), mit Tagebuch-Eintrag */
+export async function positionSetzen(lageId: string, einsatzId: string, punkt: GeoPunkt, wer: Akteur): Promise<void> {
+  const p = punktPruefen(punkt)
+  await db.transaction('rw', TEAM_TABELLEN(), async () => {
+    const lage = await aktiveLage(lageId)
+    const rechte = lageRechte(lage, wer)
+    if (!rechte.fuehren) {
+      const e = await db.einsaetze.get(einsatzId)
+      const eigen = !!e && istEigenerEinsatz(e, wer.userId ? { userId: wer.userId, pilotId: wer.pilotId } : null)
+      if (!rechte.melden || !eigen) throw new LageFehler('Die Position dieses Teams dürfen Sie nicht ändern.')
+    }
+    await teamSchreiben(lage, einsatzId, wer, { position: { ...p, zeit: jetzt(), quelle: 'manuell' } })
+    await protokollieren(lage, wer, 'system', `Position von ${await teamName(lageId, einsatzId)} manuell gesetzt durch ${wer.name}`)
+  })
+}
+
+// ------------------------------------------------------------------ Externe Teams (ohne App)
+
+export interface ExternesTeamEingabe extends ExternAngaben {
+  /** gesetzt = ändern (Schlüssel des Teams) */
+  id?: string
+  teamName: string
+}
+
+/** Nur Einsatzleitung. Kein Einsatz, keine Flugbuch-Einträge. */
+export async function externesTeamSpeichern(lageId: string, eingabe: ExternesTeamEingabe, wer: Akteur): Promise<string> {
+  const felder = {
+    teamName: text(eingabe.teamName, 'Teamname', MAX_TEAMNAME, true),
+    organisation: text(eingabe.organisation, 'Organisation', MAX_EXTERN),
+    drohne: text(eingabe.drohne, 'Drohne', MAX_EXTERN),
+    pilot: text(eingabe.pilot, 'Pilot', MAX_EXTERN),
+    kontakt: text(eingabe.kontakt, 'Kontakt', MAX_EXTERN),
+  }
+  return db.transaction('rw', db.lagen, db.lage_teams, db.lage_tagebuch, async () => {
+    const lage = await aktiveLage(lageId)
+    if (!lageRechte(lage, wer).fuehren) throw new LageFehler('Externe Teams verwaltet nur die Einsatzleitung.')
+    const id = eingabe.id ?? externeTeamId(lage.id, neueId())
+    const alt = await db.lage_teams.get(id)
+    if (eingabe.id && (!alt?.extern || alt.lageId !== lage.id)) throw new LageFehler('Das externe Team wurde nicht gefunden.')
+    await db.lage_teams.put({
+      ...(alt ?? { id, orgId: lage.orgId, lageId: lage.id, extern: true, status: 'bereit' as const, statusZeit: jetzt() }),
+      ...felder,
+      aktualisiertVon: wer.userId,
+    })
+    await protokollieren(lage, wer, 'system', `Externes Team ${felder.teamName} ${alt ? 'geändert' : 'hinzugefügt'}`)
+    return id
   })
 }
 
@@ -459,6 +520,7 @@ export interface ObjektEingabe {
   art: LageObjektArt
   name: string
   geometrie: LageGeometrie
+  symbol?: LageSymbol
   farbe?: string
   notiz?: string
   mediumIds?: string[]
@@ -469,6 +531,8 @@ export async function objektSpeichern(eingabe: ObjektEingabe, wer: Akteur): Prom
     art: eingabe.art,
     name: text(eingabe.name, 'Name', MAX_NAME, true),
     geometrie: geometriePruefen(eingabe.geometrie),
+    // unbekannte Schlüssel fallen weg (Server lehnt sie ab), Gebiete haben kein Symbol
+    symbol: eingabe.geometrie.typ === 'punkt' && istSymbol(eingabe.symbol) ? eingabe.symbol : undefined,
     farbe: farbePruefen(eingabe.farbe),
     notiz: text(eingabe.notiz, 'Notiz', MAX_NOTIZ),
     mediumIds: eingabe.mediumIds?.slice(0, 50),

@@ -480,23 +480,52 @@ export interface LageDetails {
 
 export type TeamStatus = 'bereit' | 'fliegt' | 'landet' | 'akku' | 'pause' | 'abgemeldet'
 
-/** Gemeldeter Status eines Teams (= Einsatz) in einer Lage; id = `<lageId>_<einsatzId>` */
+/**
+ * Gemeldeter Status eines Teams in einer Lage. Eigene Teams (= Einsatz): id = `<lageId>_<einsatzId>`.
+ * Externe Drohnenteams ohne App: `extern`, kein `einsatzId`, id = `<lageId>_ext_<uuid>`.
+ */
 export interface LageTeamStatus {
   id: ID
   orgId: ID
   lageId: ID
-  einsatzId: ID
+  einsatzId?: ID
   teamName?: string
+  extern?: boolean
+  /** nur externe Teams, jeweils Freitext */
+  organisation?: string
+  drohne?: string
+  pilot?: string
+  /** Funkrufname/Telefon */
+  kontakt?: string
   status: TeamStatus
   /** wann der Status zuletzt gesetzt wurde (nicht die Position) */
   statusZeit?: ISODate
-  /** Standort des Teams (Handy), nicht der Drohne */
-  position?: GeoPunkt & { genauigkeitM?: number; zeit: ISODate }
+  /** Standort des Teams (Handy-GPS oder von Hand gesetzt); ohne `quelle` = GPS */
+  position?: GeoPunkt & { genauigkeitM?: number; zeit: ISODate; quelle?: 'gps' | 'manuell' }
   /** Supabase-User-ID */
   aktualisiertVon?: string
 }
 
 export type LageObjektArt = 'poi' | 'gefahr' | 'sperrzone' | 'suchgebiet' | 'startpunkt' | 'befund'
+
+/** Symbol einer Punkt-Markierung (features/einsatzleitung/symbole.ts) */
+export type LageSymbol =
+  | 'poi'
+  | 'person'
+  | 'fund'
+  | 'einsatzleitung'
+  | 'sammelplatz'
+  | 'bereitstellung'
+  | 'fahrzeug'
+  | 'hubschrauber'
+  | 'wasser'
+  | 'brand'
+  | 'gefahr'
+  | 'sperre'
+  | 'funk'
+  | 'kamera'
+  | 'info'
+  | 'startpunkt'
 
 export type LageGeometrie = ({ typ: 'punkt' } & GeoPunkt) | { typ: 'polygon'; punkte: GeoPunkt[] }
 
@@ -507,6 +536,8 @@ export interface LageObjekt {
   art: LageObjektArt
   name: string
   geometrie: LageGeometrie
+  /** nur Punkte; fehlt = Symbol der Art */
+  symbol?: LageSymbol
   /** #rrggbb */
   farbe?: string
   notiz?: string

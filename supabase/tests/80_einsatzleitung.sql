@@ -11,6 +11,10 @@ select public.mitglied_rolle_aendern(tests.uid('x1'), 'leser');
 select public.mitglied_entzogen_setzen(tests.uid('tl'), '{}');
 select public.mitglied_entzogen_setzen(tests.uid('p1'), '{}');
 reset role;
+-- p1 ist Mitglied dieses Teams (Ersteller) und darf damit dessen Position melden (Migration …000020)
+-- (created_by setzt der Server aus den JWT-Claims, daher „als p1“ ohne Rolle anlegen)
+select tests.als('p1');
+reset role;
 insert into public.einsaetze (id, org_id, data) values
   ('80000000-0000-4000-8000-0000000000e1', :'org', tests.einsatz('80000000-0000-4000-8000-0000000000e1', :'org', '{"status":"laufend"}'));
 

@@ -235,6 +235,18 @@ export function leiterAusKandidat(k: Kandidat, bisher?: Einsatzleiter): Einsatzl
 
 export const teamId = (lageId: string, einsatzId: string) => `${lageId}_${einsatzId}`
 
+export const externeTeamId = (lageId: string, uuid: string) => `${lageId}_ext_${uuid}`
+export const istExternId = (lageId: string, key: string) => key.startsWith(`${lageId}_ext_`)
+
+export const MAX_EXTERN = 200
+
+export interface ExternAngaben {
+  organisation?: string
+  drohne?: string
+  pilot?: string
+  kontakt?: string
+}
+
 export const offenerFlug = (e: Pick<Einsatz, 'fluege'> | undefined): Flug | undefined => e?.fluege?.find((f) => !f.landung)
 
 /**
@@ -261,7 +273,10 @@ export function effektiverStatus(
 }
 
 export interface LageTeam {
+  /** Schlüssel des Teams (auch in `Auftrag.einsatzId`): Einsatz-ID, bei externen Teams die lage_teams-ID */
   einsatzId: string
+  /** gesetzt = externes Team ohne App */
+  extern?: ExternAngaben
   /** fehlt, solange der Einsatz noch nicht synchronisiert ist */
   einsatz?: Einsatz
   teamName: string
@@ -279,7 +294,11 @@ export function teamsZusammenfuehren(
   geraeteNamen: ReadonlyMap<string, string> = new Map(),
 ): LageTeam[] {
   const nachId = new Map(einsaetze.map((e) => [e.id, e]))
-  const gemeldet = new Map(meldungen.filter((m) => m.lageId === lageId).map((m) => [m.einsatzId, m]))
+  const gemeldet = new Map<string, LageTeamStatus>()
+  for (const m of meldungen) {
+    const key = m.extern ? m.id : m.einsatzId
+    if (m.lageId === lageId && key) gemeldet.set(key, m)
+  }
   const ids = new Set([...gemeldet.keys(), ...einsaetze.filter((e) => e.lageId === lageId).map((e) => e.id)])
   return [...ids]
     .map((einsatzId) => {
@@ -287,6 +306,7 @@ export function teamsZusammenfuehren(
       const m = gemeldet.get(einsatzId)
       return {
         einsatzId,
+        extern: m?.extern ? { organisation: m.organisation, drohne: m.drohne, pilot: m.pilot, kontakt: m.kontakt } : undefined,
         einsatz: e,
         teamName: m?.teamName || e?.teamName || geraeteNamen.get(e?.geraetIds?.[0] ?? '') || e?.fluggebiet || 'Team',
         status: effektiverStatus(lageId, m, e),

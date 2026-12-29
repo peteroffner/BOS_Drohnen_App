@@ -9,7 +9,8 @@ import { useMitgliedschaft } from '../auth/kontext'
 import { istEigenerEinsatz } from '../auth/logik'
 import { AuftraegeReiter } from './AuftraegeReiter'
 import { AuftragDialog, LEERER_AUFTRAG, type AuftragEntwurf } from './AuftragDialog'
-import { einsatzleiterSetzen, lageBeenden, lageReaktivieren, objektSpeichern, useAkteur, useAuftraege, useLage, useLageObjekte, useLageRechte, useLageTeams } from './data'
+import { useBeschriftung } from './beschriftung'
+import { einsatzleiterSetzen, lageBeenden, lageReaktivieren, objektSpeichern, positionSetzen, useAkteur, useAuftraege, useLage, useLageObjekte, useLageRechte, useLageTeams } from './data'
 import { Fehler } from './Fehler'
 import { FotosReiter } from './FotosReiter'
 import { GebietDialog } from './GebietDialog'
@@ -22,6 +23,7 @@ import { MAX_POLYGON_PUNKTE, punktEntfernen, type LageRechte, type LageTeam } fr
 import { MeinTeam } from './MeinTeam'
 import { ObjektDialog } from './ObjektDialog'
 import { TagebuchReiter } from './TagebuchReiter'
+import { AUTO_HINWEIS, TeamDialog } from './TeamDialog'
 import { TeamsReiter } from './TeamsReiter'
 import { dauerText, useAktion, useUhr } from './ui'
 import { WetterChip } from './WetterChip'
@@ -60,7 +62,9 @@ function Ansicht({ lage }: { lage: Lage }) {
 
   // Eigene Teams: Pilot/Anleger des Einsatzes; ohne Konten (lokaler Modus) jedes angemeldete Team
   const eigeneTeams = teams.filter((t) =>
-    mitgliedschaft ? !!t.einsatz && istEigenerEinsatz(t.einsatz, { userId: mitgliedschaft.userId, pilotId: mitgliedschaft.pilotId }) : t.status !== 'abgemeldet',
+    mitgliedschaft
+      ? !!t.einsatz && istEigenerEinsatz(t.einsatz, { userId: mitgliedschaft.userId, pilotId: mitgliedschaft.pilotId })
+      : !t.extern && t.status !== 'abgemeldet',
   )
   const eigene = new Set(eigeneTeams.map((t) => t.einsatzId))
   const mitMeinTeam = lage.status === 'aktiv' && rechte.melden && eigeneTeams.length > 0
@@ -88,10 +92,30 @@ function Ansicht({ lage }: { lage: Lage }) {
   /** Befunde darf auch der Ersteller ändern (der Server prüft das ebenfalls) */
   const darfBearbeiten = (o: LageObjekt) => rechte.fuehren || (rechte.melden && o.art === 'befund' && !!wer.userId && o.erstelltVon === wer.userId)
 
+  const [beschriftung, setBeschriftung] = useBeschriftung()
+  const darfPosition = (t: LageTeam) => lage.status === 'aktiv' && t.status !== 'abgemeldet' && (rechte.fuehren || (rechte.melden && eigene.has(t.einsatzId)))
+  const [teamDialog, setTeamDialog] = useState<string>()
+  /** Position ändern durch Ziehen: Team-Schlüssel und neuer, noch nicht gespeicherter Punkt */
+  const [zug, setZug] = useState<{ id: string; punkt?: GeoPunkt; neu?: boolean }>()
+  const zugTeam = teams.find((t) => t.einsatzId === zug?.id)
+  const dialogTeam = teams.find((t) => t.einsatzId === teamDialog)
+
   // Zeichnen/Ändern nur, solange das Recht besteht (Lage könnte währenddessen beendet werden)
-  const aktiverModus: KartenModus = modus === 'form' ? (form && darfBearbeiten(form.objekt) ? 'form' : 'ansicht') : rechte.fuehren ? modus : 'ansicht'
+  const aktiverModus: KartenModus =
+    modus === 'form'
+      ? form && darfBearbeiten(form.objekt)
+        ? 'form'
+        : 'ansicht'
+      : modus === 'team'
+        ? zugTeam && darfPosition(zugTeam)
+          ? 'team'
+          : 'ansicht'
+        : rechte.fuehren
+          ? modus
+          : 'ansicht'
   const setModus = (m: KartenModus) => {
     if (m !== 'form') setForm(undefined)
+    if (m !== 'team') setZug(undefined)
     formAktion.setFehler('')
     setModusRoh(m)
     setEntwurf([])
@@ -100,7 +124,9 @@ function Ansicht({ lage }: { lage: Lage }) {
     if (m !== 'ansicht') window.scrollTo({ top: 0 })
   }
   const punktGesetzt = (p: GeoPunkt) => {
-    if (aktiverModus === 'punkt') {
+    if (aktiverModus === 'team') {
+      setZug((z) => z && { ...z, punkt: p, neu: true })
+    } else if (aktiverModus === 'punkt') {
       // bei der Koordinateneingabe setzt ein Tippen auf die Karte nichts
       if (punktWeg !== 'karte') return
       setNeu({ typ: 'punkt', ...p })
@@ -114,13 +140,24 @@ function Ansicht({ lage }: { lage: Lage }) {
     setForm({ objekt: o, geometrie: o.geometrie })
     setModus('form')
   }
+  const zugStarten = (t: LageTeam) => {
+    setTeamDialog(undefined)
+    // ohne Position: am Lagemittelpunkt beginnen bzw. auf die Karte tippen
+    setZug({ id: t.einsatzId, punkt: t.position ? { lat: t.position.lat, lng: t.position.lng } : lage.mittelpunkt })
+    setModus('team')
+  }
+  const zugSpeichern = async () => {
+    const p = zug?.punkt
+    if (!zug || !p) return
+    if (await formAktion.ausfuehren(() => positionSetzen(lage.id, zug.id, p, wer))) setModus('ansicht')
+  }
   const formAendern = (teil: Partial<FormBearbeitung>) => setForm((f) => f && { ...f, ...teil })
   const formSpeichern = async () => {
     if (!form) return
     const ok = await formAktion.ausfuehren(() => {
       // aktueller Stand (andere könnten inzwischen Name/Notiz geändert haben), nur die Geometrie ersetzen
       const o = objekte.find((x) => x.id === form.objekt.id) ?? form.objekt
-      return objektSpeichern({ id: o.id, lageId: o.lageId, art: o.art, name: o.name, notiz: o.notiz, farbe: o.farbe, geometrie: form.geometrie }, wer)
+      return objektSpeichern({ id: o.id, lageId: o.lageId, art: o.art, name: o.name, notiz: o.notiz, farbe: o.farbe, symbol: o.symbol, geometrie: form.geometrie }, wer)
     })
     if (ok) setModus('ansicht')
   }
@@ -159,7 +196,41 @@ function Ansicht({ lage }: { lage: Lage }) {
             onForm={formAendern}
             onPunkt={punktGesetzt}
             onObjekt={gebietZeigen}
+            beschriftung={beschriftung}
+            teamZug={zug && zugTeam ? { team: zugTeam, punkt: zug.punkt } : undefined}
+            onTeam={(t) => setTeamDialog(t.einsatzId)}
           />
+          {aktiverModus === 'ansicht' && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={beschriftung}
+              onClick={() => setBeschriftung(!beschriftung)}
+              className="absolute right-2 top-2 z-[1000] flex min-h-11 items-center gap-2 rounded-lg border border-linie bg-white px-3 text-sm font-semibold shadow-lg"
+            >
+              Beschriftungen
+              <span aria-hidden="true" className={cx('relative h-6 w-11 shrink-0 rounded-full transition-colors', beschriftung ? 'bg-ok' : 'bg-gray-400')}>
+                <span className={cx('absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow transition-transform', beschriftung && 'translate-x-5')} />
+              </span>
+            </button>
+          )}
+          {aktiverModus === 'team' && zugTeam && (
+            <div className="absolute left-14 right-2 top-2 z-[1000] flex flex-col gap-2 rounded-lg border border-linie bg-white p-2 shadow-lg">
+              <p className="break-words text-sm font-semibold" role="status">
+                „{zugTeam.teamName}“: Marker an die neue Stelle ziehen oder auf die Karte tippen.
+              </p>
+              {!zugTeam.extern && <p className="text-xs text-gray-600">{AUTO_HINWEIS}</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={formAktion.laeuft || !zug?.neu} onClick={() => void zugSpeichern()}>
+                  Speichern
+                </Button>
+                <Button variant="secondary" onClick={() => setModus('ansicht')}>
+                  Abbrechen
+                </Button>
+              </div>
+              <Fehler text={formAktion.fehler} />
+            </div>
+          )}
           {aktiverModus === 'form' && form && (
             <div className="absolute left-14 right-2 top-2 z-[1000] flex flex-col gap-2 rounded-lg border border-linie bg-white p-2 shadow-lg">
               <p className="break-words text-sm font-semibold" role="status">
@@ -267,10 +338,10 @@ function Ansicht({ lage }: { lage: Lage }) {
             {/* bleibt eingehängt, damit „Position automatisch senden“ beim Reiterwechsel weiterläuft */}
             {mitMeinTeam && (
               <div className={cx(reiter !== 'mein' && 'hidden')}>
-                <MeinTeam lageId={lage.id} teams={eigeneTeams} auftraege={auftraege} objekte={objekte} rechte={rechte} onGebiet={gebietZeigen} onPosition={positionMerken} />
+                <MeinTeam lageId={lage.id} teams={eigeneTeams} auftraege={auftraege} objekte={objekte} rechte={rechte} onGebiet={gebietZeigen} onPosition={positionMerken} onPositionAendern={(t) => setTeamDialog(t.einsatzId)} />
               </div>
             )}
-            {reiter === 'teams' && <TeamsReiter lage={lage} teams={teams} rechte={rechte} />}
+            {reiter === 'teams' && <TeamsReiter lage={lage} teams={teams} rechte={rechte} darfPosition={darfPosition} onPosition={(t) => setTeamDialog(t.einsatzId)} />}
             {reiter === 'auftraege' && (
               <AuftraegeReiter
                 auftraege={auftraege}
@@ -290,6 +361,17 @@ function Ansicht({ lage }: { lage: Lage }) {
         </section>
       </div>
 
+      {dialogTeam && aktiverModus === 'ansicht' && (
+        <TeamDialog
+          key={dialogTeam.einsatzId}
+          lageId={lage.id}
+          team={dialogTeam}
+          darfPosition={darfPosition(dialogTeam)}
+          onKarte={() => zugStarten(dialogTeam)}
+          onGespeichert={setZeigen}
+          onClose={() => setTeamDialog(undefined)}
+        />
+      )}
       {objekt && (
         <GebietDialog
           key={objekt.id}
@@ -317,7 +399,8 @@ function Ansicht({ lage }: { lage: Lage }) {
           }}
         />
       )}
-      {auftrag && rechte.fuehren && aktiverModus === 'ansicht' && !neu && (
+      {/* während das Gebiets-Popup offen ist ausgeblendet; der Entwurf bleibt erhalten */}
+      {auftrag && rechte.fuehren && aktiverModus === 'ansicht' && !neu && !objekt && (
         <AuftragDialog
           lageId={lage.id}
           entwurf={auftrag}
@@ -326,6 +409,7 @@ function Ansicht({ lage }: { lage: Lage }) {
           nachbearbeiten={rechte.nachbearbeiten}
           gebiete={objekte.filter((o) => o.geometrie.typ === 'polygon')}
           onZeichnen={() => setModus('gebiet')}
+          onGebiet={gebietZeigen}
           onClose={() => setAuftrag(undefined)}
         />
       )}

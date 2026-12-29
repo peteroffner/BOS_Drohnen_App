@@ -8,6 +8,9 @@ import {
   auftragStatus,
   einsatzTrennen,
   einsatzZuordnen,
+  externesTeamSpeichern,
+  positionSenden,
+  positionSetzen,
   einsatzleiterSetzen,
   lageAnlegen,
   lageBearbeiten,
@@ -140,5 +143,51 @@ describe('Übergabe der Einsatzleitung', () => {
     await tagebuchEintrag(l.id, 'noch offen', leser)
     await expect(einsatzleiterSetzen(l.id, { userId: 'u3', name: 'Neu' }, leser)).rejects.toThrow('übertragen')
     expect((await db.lagen.get(l.id))?.einsatzleiter.userId).toBe('u2')
+  })
+})
+
+describe('Externe Teams und Teamposition', () => {
+  const angaben = { teamName: ' RK 1 ', organisation: 'Rotes Kreuz', drohne: 'M30T', pilot: 'A. B.', kontakt: 'Florian 1' }
+
+  it('anlegen, Auftrag, Status, Position, abmelden – ohne Einsatz und Flugbuch', async () => {
+    const l = await neueLage()
+    const id = await externesTeamSpeichern(l.id, angaben, wer)
+    expect(id.startsWith(`${l.id}_ext_`)).toBe(true)
+    await auftragErteilen(l.id, { einsatzId: id, art: 'suche', prioritaet: 'normal' }, wer)
+    await teamStatusSetzen(l.id, id, 'fliegt', wer)
+    await positionSetzen(l.id, id, { lat: 47, lng: 15 }, wer)
+    const [t] = await lageTeams(l.id)
+    expect(t).toMatchObject({ einsatzId: id, teamName: 'RK 1', status: 'fliegt', extern: { organisation: 'Rotes Kreuz', kontakt: 'Florian 1' }, position: { lat: 47, quelle: 'manuell' } })
+    expect((await db.lage_teams.get(id))?.einsatzId).toBeUndefined()
+    expect(await db.einsaetze.count()).toBe(0)
+    await externesTeamSpeichern(l.id, { ...angaben, id, teamName: 'RK Nord' }, wer)
+    await einsatzTrennen(l.id, id, wer)
+    expect(await lageTeams(l.id)).toMatchObject([{ teamName: 'RK Nord', status: 'abgemeldet' }])
+    const texte = (await db.lage_tagebuch.toArray()).map((e) => e.text)
+    expect(texte).toContain('Externes Team RK 1 hinzugefügt')
+    expect(texte).toContain('Position von RK 1 manuell gesetzt durch Max')
+  })
+  it('nur Einsatzleitung; Längen', async () => {
+    const l = await neueLage()
+    const pilot: Akteur = { userId: 'u3', name: 'P', rolle: 'pilot' }
+    await expect(externesTeamSpeichern(l.id, angaben, pilot)).rejects.toThrow('Einsatzleitung')
+    await expect(externesTeamSpeichern(l.id, { ...angaben, kontakt: 'x'.repeat(201) }, wer)).rejects.toThrow('zu lang')
+    const id = await externesTeamSpeichern(l.id, angaben, wer)
+    await expect(teamStatusSetzen(l.id, id, 'pause', pilot)).rejects.toThrow('Einsatzleitung')
+    await expect(positionSetzen(l.id, id, { lat: 47, lng: 15 }, pilot)).rejects.toThrow('nicht ändern')
+  })
+  it('Pilot: nur die Position des eigenen Teams; GPS ohne Tagebuch', async () => {
+    const l = await neueLage()
+    await einsatz()
+    await einsatzZuordnen(l.id, 'e1', wer)
+    const pilot: Akteur = { userId: 'u3', name: 'P', rolle: 'pilot', pilotId: 'p3' }
+    await expect(positionSetzen(l.id, 'e1', { lat: 47, lng: 15 }, pilot)).rejects.toThrow('nicht ändern')
+    await db.einsaetze.update('e1', { rollen: { pilot: { pilotId: 'p3', name: 'P' } } })
+    await positionSetzen(l.id, 'e1', { lat: 47, lng: 15 }, pilot)
+    expect((await lageTeams(l.id))[0].position?.quelle).toBe('manuell')
+    const vorher = await db.lage_tagebuch.count()
+    await positionSenden(l.id, 'e1', { lat: 47.1, lng: 15 }, pilot)
+    expect((await lageTeams(l.id))[0].position?.quelle).toBe('gps')
+    expect(await db.lage_tagebuch.count()).toBe(vorher)
   })
 })

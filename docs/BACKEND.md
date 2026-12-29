@@ -138,6 +138,15 @@ Tabellen `lagen`, `lage_teams` (id = `<lageId>_<einsatzId>`), `lage_objekte`, `a
 - Es wird nie HTML gespeichert oder erzeugt: `bemerkung.ts` liefert einen Baum, `Formatiert.tsx` stellt ihn als React-Elemente dar. Keine Links.
 - Koordinaten von Punkten (`koordinaten.ts`) sind reine Client-Eingabe, ohne Serveränderung.
 
+### Symbole, externe Teams, Teamposition (Migration `20261229000020_lage_symbole_extern.sql`)
+
+**Vor dem Ausrollen der App einspielen** (SQL Editor, nach `…000019`), sonst lehnt der Server externe Teams und Aufträge an sie ab. Tests in `supabase/tests/86_lage_extern.sql`.
+
+- `lage_objekte.data.symbol`: nur Schlüssel aus `symbole.ts` (Server-Whitelist).
+- Externe Drohnenteams ohne App: `lage_teams` mit `extern: true`, ohne `einsatzId`, id `<lageId>_ext_<uuid>`; `teamName` (100), `organisation`, `drohne`, `pilot`, `kontakt` (je 200). Anlegen/Ändern nur Einsatzleitung. `auftraege.data.einsatzId` trägt dann diese id. Keine Flugbuch-Einträge.
+- `position.quelle` `gps`|`manuell` (fehlt = GPS). Die Position ändern nur Einsatzleitung und Mitglieder des Teams (`einsatz_ist_eigen`). Automatisches Senden überschreibt eine manuelle Position.
+- App-Stände vor dieser Version können externe Teams nicht richtig anzeigen (alle fallen zu einem Eintrag zusammen).
+
 ## Wetter in der Lageansicht (Open-Meteo)
 
 Kein Backend, kein API-Key: der Browser fragt direkt `https://api.open-meteo.com/v1/forecast` ab (CSP `connect-src` in `vite.config.ts`). Code: `src/features/einsatzleitung/wetter.ts`, `wetterHook.ts`, `WetterChip.tsx`. Nur bei aktiver Lage.
