@@ -15,12 +15,13 @@ import { FotosReiter } from './FotosReiter'
 import { GebietDialog } from './GebietDialog'
 import { LageKarte, type KartenModus } from './LageKarte'
 import { LeiterFeld, useKandidaten } from './LeiterFeld'
-import { MAX_POLYGON_PUNKTE, type LageRechte } from './logik'
+import { MAX_POLYGON_PUNKTE, type LageRechte, type LageTeam } from './logik'
 import { MeinTeam } from './MeinTeam'
 import { ObjektDialog } from './ObjektDialog'
 import { TagebuchReiter } from './TagebuchReiter'
 import { TeamsReiter } from './TeamsReiter'
 import { dauerText, useAktion, useUhr } from './ui'
+import { WetterChip } from './WetterChip'
 
 export function LagePage() {
   const { lageId } = useParams()
@@ -99,7 +100,7 @@ function Ansicht({ lage }: { lage: Lage }) {
 
   return (
     <div className="flex flex-col lg:h-screen">
-      <Kopf versteckt={aktiverModus !== 'ansicht'} lage={lage} rechte={rechte} onAuftrag={() => setAuftrag(LEERER_AUFTRAG)} onMarkierung={() => setModus('punkt')} onGebiet={() => setModus('gebiet')} />
+      <Kopf versteckt={aktiverModus !== 'ansicht'} lage={lage} teams={teams} objekte={objekte} rechte={rechte} onAuftrag={() => setAuftrag(LEERER_AUFTRAG)} onMarkierung={() => setModus('punkt')} onGebiet={() => setModus('gebiet')} />
       <Fehler text={hinweis} />
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -221,6 +222,8 @@ const KOPF_KNOPF = '!border-white/30 !bg-white/10 !text-white hover:!bg-white/20
 function Kopf({
   versteckt,
   lage,
+  teams,
+  objekte,
   rechte,
   onAuftrag,
   onMarkierung,
@@ -229,6 +232,8 @@ function Kopf({
   /** am Handy beim Zeichnen ausgeblendet */
   versteckt: boolean
   lage: Lage
+  teams: LageTeam[]
+  objekte: LageObjekt[]
   rechte: LageRechte
   onAuftrag: () => void
   onMarkierung: () => void
@@ -255,6 +260,7 @@ function Kopf({
         <p className="break-words text-xs text-gray-300">{[lage.ort, lage.status === 'beendet' && 'Beendet'].filter(Boolean).join(' · ')}</p>
       </div>
       <Dauer lage={lage} />
+      {lage.status === 'aktiv' && <WetterChip mittelpunkt={lage.mittelpunkt} teams={teams} objekte={objekte} />}
       <div className="min-w-0 flex-1 basis-0 border-l border-white/20 pl-3 lg:flex-none lg:basis-auto">
         <div className="text-xs text-gray-300">Einsatzleiter Drohnen</div>
         {rechte.fuehren ? (
@@ -266,7 +272,7 @@ function Kopf({
         )}
       </div>
       {(rechte.fuehren || rechte.reaktivieren) && (
-        <div className="grid w-full grid-cols-2 gap-2 max-sm:[&>button]:px-2 max-sm:[&>button]:text-sm sm:flex sm:flex-wrap xl:w-auto">
+        <div className="grid w-full grid-cols-2 gap-2 max-sm:order-2 max-sm:[&>button]:px-2 max-sm:[&>button]:text-sm sm:flex sm:flex-wrap xl:w-auto">
           {rechte.fuehren && (
             <>
               <Button icon={<Plus size={18} />} onClick={onAuftrag}>

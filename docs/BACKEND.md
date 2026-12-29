@@ -120,3 +120,13 @@ Tabellen `lagen`, `lage_teams` (id = `<lageId>_<einsatzId>`), `lage_objekte`, `a
 - Lagetagebuch ist append-only (auch für service_role); der Autorenname wird vom Server gesetzt. Der Sync sendet mit `ignoreDuplicates`.
 - Foto-Dateien ansehen darf nur, wer melden darf; die Metadaten sehen alle Mitglieder.
 - Policies sind grob (Org + Führen/Melden), weil der Sync per Upsert schreibt; die Feinregeln stehen in `tg_lage_schutz`.
+
+## Wetter in der Lageansicht (Open-Meteo)
+
+Kein Backend, kein API-Key: der Browser fragt direkt `https://api.open-meteo.com/v1/forecast` ab (CSP `connect-src` in `vite.config.ts`). Code: `src/features/einsatzleitung/wetter.ts`, `wetterHook.ts`, `WetterChip.tsx`. Nur bei aktiver Lage.
+
+- Ort: Lage-Mittelpunkt, sonst Mittel der Teampositionen, sonst Mittel der Lageobjekte, sonst Geräte-Standort – Letzterer nur nach Klick auf „Standort verwenden“, nie automatisch.
+- Datenschutz: übertragen werden nur die auf 2 Nachkommastellen (~1 km) gerundeten Koordinaten und die Parameterliste, ohne Referrer und Cookies. Open-Meteo sieht wie jeder Webdienst die IP-Adresse.
+- Cache nur im Speicher (10 min je Koordinate), Aktualisierung nur bei sichtbarer Seite, Timeout 8 s; Antworten werden auf Typ und Wertebereich geprüft.
+- Ampel: Wind ≥ 10 m/s oder Böen ≥ 12 m/s = Warnung; Böen ≥ 15 m/s oder Gewitter = kritisch. Maßgeblich bleiben die Herstellerlimits der Drohne.
+- Quellenangabe (CC BY 4.0) steht im Wetter-Dialog. Die freie API ist laut Anbieter nur für nicht-kommerzielle Nutzung mit begrenztem Kontingent gedacht.

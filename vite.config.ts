@@ -19,6 +19,8 @@ function cspPlugin(supabaseUrl: string | undefined): Plugin {
   } catch {
     /* ungültige URL: nur 'self' */
   }
+  // Wetter der Lageansicht (features/einsatzleitung/wetter.ts)
+  quellen.push('https://api.open-meteo.com')
   const csp = [
     "default-src 'self'",
     "script-src 'self'",
