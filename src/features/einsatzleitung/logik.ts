@@ -30,6 +30,8 @@ export const MAX_TEXT = 2000
 export const MAX_POLYGON_PUNKTE = 200
 export const MAX_DETAIL_KURZ = 200
 export const MAX_DETAIL_LANG = 2000
+/** formatierbare Bemerkung in den Einsatzdetails (Migration …000019) */
+export const MAX_BEMERKUNG = 10_000
 export const EINSATZARTEN = ['Personensuche', 'Brand', 'Hochwasser/Unwetter', 'Gefahrstoff', 'Verkehrsunfall', 'Lageerkundung', 'Übung', 'Sonstiges'] as const
 export const FOTO_TAGE = 7
 export const FOTO_MAX_KANTE = 2048
@@ -119,7 +121,7 @@ export function detailsPruefen(d: LageDetails | undefined): LageDetails | undefi
     leitungFeuerwehr: text(d.leitungFeuerwehr, 'Einsatzleitung Feuerwehr', MAX_DETAIL_KURZ),
     kontakt: text(d.kontakt, 'Kontakt/Funkkanal', MAX_DETAIL_KURZ),
     beschreibung: text(d.beschreibung, 'Lagebeschreibung', MAX_DETAIL_LANG),
-    bemerkungen: text(d.bemerkungen, 'Bemerkungen', MAX_DETAIL_LANG),
+    bemerkungen: text(d.bemerkungen, 'Bemerkungen', MAX_BEMERKUNG),
   }
   return Object.values(neu).some(Boolean) ? neu : undefined
 }

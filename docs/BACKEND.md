@@ -127,8 +127,16 @@ Tabellen `lagen`, `lage_teams` (id = `<lageId>_<einsatzId>`), `lage_objekte`, `a
 
 - `admin` darf beendete Lagen **ohne Reaktivierung** nachbearbeiten: Lage, Objekte, Aufträge; Teams nur abmelden; Foto-Metadaten nur ändern; Tagebuch nur `system`/`eintrag` (bleibt append-only). Die App vermerkt jede Änderung als „Nachbearbeitung durch <Name>: …“.
 - Löschen (`lagen.deleted`) und Wiederherstellen nur `admin`. Einsätze behalten ihre `lageId` (Anzeige „Lage gelöscht“). Die App löscht die Foto-Dateien sofort, soweit möglich; den Rest räumt `lage-aufraeumen` ab. Kind-Datensätze bleiben am Server erhalten.
-- `lagen.data.details` (Einsatzart aus fester Liste, `alarmZeit`, `alarmQuelle`, `leitungFeuerwehr`, `kontakt` je 200, `beschreibung`/`bemerkungen` je 2000 Zeichen; keine weiteren Felder).
+- `lagen.data.details` (Einsatzart aus fester Liste, `alarmZeit`, `alarmQuelle`, `leitungFeuerwehr`, `kontakt` je 200, `beschreibung`/`bemerkungen` je 2000 Zeichen (seit `…000019` `bemerkungen` 10000); keine weiteren Felder).
 - Einsatzleiter wird aus den Piloten gewählt (`einsatzleiter.pilotId`, Name „Dienstgrad Vorname Nachname“). `userId` (= Rechte) gibt es nur, wenn ein Zugang mit dem Piloten verknüpft ist (`mitglieder.pilot_id`). Zusätzlich wählbar: Zugänge ohne (aktives) Pilotprofil, z. B. externe Gäste mit Rolle `leser` (`userId`, `extern`, Name = Anzeigename).
+
+### Formatierbare Bemerkung (Migration `20261229000019_lage_details_text.sql`)
+
+**Vor dem Ausrollen der App einspielen** (SQL Editor, nach `…000018`), sonst lehnt der Server Bemerkungen über 2000 Zeichen ab. Ersetzt nur `tg_lage_schutz`; einzige Änderung: `details.bemerkungen` bis 10000 Zeichen.
+
+- Entscheidung: kein neues Feld. `details.bemerkungen` bleibt Klartext mit kleinem Markdown-Subset (`**fett**`, `*kursiv*`, `__unterstrichen__`, `#`/`##`, `- `, `1. `, `---`); vorhandene Texte brauchen keine Migration, und ältere App-Stände (die unbekannte Felder beim Speichern verwerfen würden) verlieren nichts – sie zeigen nur die Zeichen roh an.
+- Es wird nie HTML gespeichert oder erzeugt: `bemerkung.ts` liefert einen Baum, `Formatiert.tsx` stellt ihn als React-Elemente dar. Keine Links.
+- Koordinaten von Punkten (`koordinaten.ts`) sind reine Client-Eingabe, ohne Serveränderung.
 
 ## Wetter in der Lageansicht (Open-Meteo)
 

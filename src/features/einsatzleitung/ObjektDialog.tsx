@@ -3,6 +3,7 @@ import { Button, Modal, Segmented, TextArea, TextInput } from '../../components/
 import type { LageGeometrie, LageObjekt, LageObjektArt } from '../../db/types'
 import { objektSpeichern, useAkteur } from './data'
 import { Fehler } from './Fehler'
+import { fmtKoordinaten } from './koordinaten'
 import { MAX_NAME, MAX_NOTIZ, OBJEKT_ART_LABEL } from './logik'
 import { useAktion } from './ui'
 
@@ -49,6 +50,7 @@ export function ObjektDialog({
       }
     >
       <div className="flex flex-col gap-3">
+        {geometrie.typ === 'punkt' && <p className="text-sm tabular-nums">Koordinaten: {fmtKoordinaten(geometrie)}</p>}
         <Segmented label="Art" value={art} onChange={setArt} options={arten.map((a) => ({ value: a, label: OBJEKT_ART_LABEL[a] }))} />
         <TextInput label="Name" value={name} placeholder={vorschlag} maxLength={MAX_NAME} onChange={(e) => setName(e.target.value)} />
         <TextArea label="Notiz (optional)" value={notiz} maxLength={MAX_NOTIZ} onChange={(e) => setNotiz(e.target.value)} />

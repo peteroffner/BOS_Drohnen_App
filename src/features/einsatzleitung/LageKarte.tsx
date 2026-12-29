@@ -187,6 +187,61 @@ function Ausschnitt({ mitte, punkte }: { mitte?: GeoPunkt; punkte: GeoPunkt[] })
   return null
 }
 
+/** Vorschau eines per Koordinaten eingegebenen Punkts: Karte dorthin, unterhalb der Eingabeleiste */
+function VorschauPunkt({ punkt }: { punkt: GeoPunkt }) {
+  const map = useMap()
+  const { lat, lng } = punkt
+  useEffect(() => {
+    // kurz warten, damit beim Tippen nicht jede Ziffer die Karte bewegt
+    const t = window.setTimeout(() => {
+      map.invalidateSize()
+      const leiste = map.getContainer().parentElement?.querySelector<HTMLElement>('[data-kartenleiste]')
+      const verdeckt = Math.min(leiste?.offsetHeight ?? 0, map.getSize().y - 80)
+      const zoom = Math.max(map.getZoom(), 15)
+      const mitte = map.unproject(map.project([lat, lng], zoom).subtract([0, verdeckt / 2]), zoom)
+      map.setView(mitte, zoom, { animate: false })
+    }, 500)
+    return () => window.clearTimeout(t)
+  }, [map, lat, lng])
+  return <Marker position={[lat, lng]} icon={ECKE_GEWAEHLT} interactive={false} keyboard={false} zIndexOffset={3000} />
+}
+
+/** Gerade per Koordinaten angelegten/verschobenen Punkt ins Bild holen (die Karte ändert dabei am Handy ihre Höhe) */
+function ZumPunkt({ punkt }: { punkt: GeoPunkt }) {
+  const map = useMap()
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      map.invalidateSize()
+      map.setView(paar(punkt), Math.max(map.getZoom(), 15), { animate: false })
+    }, 200)
+    return () => window.clearTimeout(t)
+  }, [map, punkt])
+  return null
+}
+
+/** Kleine Karte im Bearbeiten-Dialog, die der eingegebenen Position folgt */
+export function PunktVorschau({ punkt, art }: { punkt: GeoPunkt; art: LageObjektArt }) {
+  return (
+    <div className="relative isolate z-0 h-44 shrink-0 overflow-hidden rounded-md border border-linie" data-testid="punktvorschau">
+      <MapContainer center={paar(punkt)} zoom={15} scrollWheelZoom={false} className="h-full w-full">
+        <OsmKacheln />
+        <GroesseBeobachten />
+        <Folgen punkt={punkt} />
+        <Marker position={paar(punkt)} icon={PUNKT_ICON[art] ?? PUNKT_ICON.poi} interactive={false} keyboard={false} />
+      </MapContainer>
+    </div>
+  )
+}
+
+function Folgen({ punkt }: { punkt: GeoPunkt }) {
+  const map = useMap()
+  const { lat, lng } = punkt
+  useEffect(() => {
+    map.setView([lat, lng], map.getZoom(), { animate: false })
+  }, [map, lat, lng])
+  return null
+}
+
 export function LageKarte({
   mitte,
   objekte,
@@ -194,6 +249,8 @@ export function LageKarte({
   modus,
   entwurf,
   eigene,
+  vorschau,
+  zeigen,
   form,
   onForm,
   onPunkt,
@@ -206,6 +263,10 @@ export function LageKarte({
   /** Eckpunkte des Gebiets, das gerade gezeichnet wird */
   entwurf: GeoPunkt[]
   eigene?: GeoPunkt
+  /** neuer Punkt aus der Koordinateneingabe, noch nicht gespeichert */
+  vorschau?: GeoPunkt
+  /** Punkt, auf den die Karte nach dem Speichern zentriert wird */
+  zeigen?: GeoPunkt
   /** im Modus 'form' */
   form?: FormBearbeitung
   onForm: (teil: Partial<FormBearbeitung>) => void
@@ -273,6 +334,8 @@ export function LageKarte({
         </Marker>
       ))}
       {eigene && <CircleMarker center={paar(eigene)} radius={6} interactive={false} pathOptions={{ color: '#fff', weight: 3, fillColor: '#1f7a3a', fillOpacity: 1 }} />}
+      {modus === 'punkt' && vorschau && <VorschauPunkt punkt={vorschau} />}
+      {zeigen && <ZumPunkt punkt={zeigen} />}
       {formAktiv && (
         <>
           <ZumObjekt key={formAktiv.objekt.id} geometrie={formAktiv.geometrie} />

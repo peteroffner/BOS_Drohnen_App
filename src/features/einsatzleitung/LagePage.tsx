@@ -1,7 +1,7 @@
 import { ArrowLeft, MapPin, Pencil, PencilRuler, Plus, RotateCcw, Square, Trash2, Undo2 } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { Button, cx, EmptyState, Modal } from '../../components/ui'
+import { Button, cx, EmptyState, Modal, Segmented } from '../../components/ui'
 import type { Einsatzleiter, GeoPunkt, Lage, LageGeometrie, LageObjekt } from '../../db/types'
 import { fmtDatumZeit } from '../../lib/format'
 import { useOrg } from '../../lib/useOrg'
@@ -13,6 +13,8 @@ import { einsatzleiterSetzen, lageBeenden, lageReaktivieren, objektSpeichern, us
 import { Fehler } from './Fehler'
 import { FotosReiter } from './FotosReiter'
 import { GebietDialog } from './GebietDialog'
+import { koordinatenParsen } from './koordinaten'
+import { KoordinatenEingabe } from './KoordinatenEingabe'
 import { DetailsDialog, LageBearbeitenDialog } from './LageDialoge'
 import { LageKarte, type FormBearbeitung, type KartenModus } from './LageKarte'
 import { LeiterFeld, useKandidaten } from './LeiterFeld'
@@ -75,6 +77,11 @@ function Ansicht({ lage }: { lage: Lage }) {
   const [eigenePosition, setEigenePosition] = useState<GeoPunkt>()
   const positionMerken = useCallback((p: GeoPunkt) => setEigenePosition(p), [])
 
+  const [punktWeg, setPunktWeg] = useState<'karte' | 'koordinaten'>('karte')
+  const [koordinaten, setKoordinaten] = useState('')
+  const [zeigen, setZeigen] = useState<GeoPunkt>()
+  const eingegeben = punktWeg === 'koordinaten' ? koordinatenParsen(koordinaten).punkt : undefined
+
   const wer = useAkteur()
   const [form, setForm] = useState<FormBearbeitung>()
   const formAktion = useAktion()
@@ -88,10 +95,14 @@ function Ansicht({ lage }: { lage: Lage }) {
     formAktion.setFehler('')
     setModusRoh(m)
     setEntwurf([])
+    setKoordinaten('')
+    setPunktWeg('karte')
     if (m !== 'ansicht') window.scrollTo({ top: 0 })
   }
   const punktGesetzt = (p: GeoPunkt) => {
     if (aktiverModus === 'punkt') {
+      // bei der Koordinateneingabe setzt ein Tippen auf die Karte nichts
+      if (punktWeg !== 'karte') return
       setNeu({ typ: 'punkt', ...p })
       setModus('ansicht')
     } else setEntwurf((e) => (e.length < MAX_POLYGON_PUNKTE ? [...e, p] : e))
@@ -133,7 +144,7 @@ function Ansicht({ lage }: { lage: Lage }) {
       )}
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <section aria-label="Lagekarte" className={cx('relative isolate z-0 min-h-56 shrink-0 lg:h-auto lg:min-w-0 lg:flex-1 lg:shrink', aktiverModus === 'ansicht' ? 'h-[36vh]' : 'h-[62vh]')}
+        <section aria-label="Lagekarte" className={cx('relative isolate z-0 min-h-56 shrink-0 lg:h-auto lg:min-w-0 lg:flex-1 lg:shrink', aktiverModus === 'ansicht' ? 'h-[36vh]' : aktiverModus === 'punkt' && punktWeg === 'koordinaten' ? 'h-[76vh]' : 'h-[62vh]')}
           data-testid="lagekarte">
           <LageKarte
             mitte={lage.mittelpunkt}
@@ -142,6 +153,8 @@ function Ansicht({ lage }: { lage: Lage }) {
             modus={aktiverModus}
             entwurf={entwurf}
             eigene={eigenePosition}
+            vorschau={eingegeben}
+            zeigen={zeigen}
             form={form}
             onForm={formAendern}
             onPunkt={punktGesetzt}
@@ -179,10 +192,25 @@ function Ansicht({ lage }: { lage: Lage }) {
             </div>
           )}
           {(aktiverModus === 'punkt' || aktiverModus === 'gebiet') && (
-            <div className="absolute left-14 right-2 top-2 z-[1000] flex flex-col gap-2 rounded-lg border border-linie bg-white p-2 shadow-lg">
-              <p className="text-sm font-semibold" role="status">
-                {aktiverModus === 'punkt' ? 'Auf die Karte tippen, um die Markierung zu setzen.' : `Eckpunkte antippen – bisher ${entwurf.length} (mindestens 3).`}
-              </p>
+            <div data-kartenleiste className="absolute left-14 right-2 top-2 z-[1000] flex max-h-[75%] flex-col gap-2 overflow-y-auto rounded-lg border border-linie bg-white p-2 shadow-lg">
+              {aktiverModus === 'punkt' && (
+                <Segmented
+                  label="Punkt setzen"
+                  value={punktWeg}
+                  onChange={setPunktWeg}
+                  options={[
+                    { value: 'karte', label: 'Auf Karte tippen' },
+                    { value: 'koordinaten', label: 'Koordinaten eingeben' },
+                  ]}
+                />
+              )}
+              {aktiverModus === 'punkt' && punktWeg === 'koordinaten' ? (
+                <KoordinatenEingabe wert={koordinaten} onChange={setKoordinaten} />
+              ) : (
+                <p className="text-sm font-semibold" role="status">
+                  {aktiverModus === 'punkt' ? 'Auf die Karte tippen, um die Markierung zu setzen.' : `Eckpunkte antippen – bisher ${entwurf.length} (mindestens 3).`}
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 {aktiverModus === 'gebiet' && (
                   <>
@@ -199,6 +227,18 @@ function Ansicht({ lage }: { lage: Lage }) {
                       Letzten Punkt entfernen
                     </Button>
                   </>
+                )}
+                {aktiverModus === 'punkt' && punktWeg === 'koordinaten' && (
+                  <Button
+                    disabled={!eingegeben}
+                    onClick={() => {
+                      if (!eingegeben) return
+                      setNeu({ typ: 'punkt', ...eingegeben })
+                      setModus('ansicht')
+                    }}
+                  >
+                    Weiter
+                  </Button>
                 )}
                 <Button variant="secondary" onClick={() => setModus('ansicht')}>
                   Abbrechen
@@ -260,6 +300,7 @@ function Ansicht({ lage }: { lage: Lage }) {
           darfBearbeiten={aktiverModus === 'ansicht' && darfBearbeiten(objekt)}
           alleArten={rechte.fuehren}
           onForm={() => formStarten(objekt)}
+          onVerschoben={setZeigen}
           onClose={() => setObjektId(undefined)}
         />
       )}
@@ -271,6 +312,7 @@ function Ansicht({ lage }: { lage: Lage }) {
           onClose={() => setNeu(undefined)}
           onGespeichert={(o) => {
             setNeu(undefined)
+            if (o.geometrie.typ === 'punkt') setZeigen({ lat: o.geometrie.lat, lng: o.geometrie.lng })
             if (o.geometrie.typ === 'polygon') setAuftrag((a) => a && { ...a, gebietId: o.id })
           }}
         />

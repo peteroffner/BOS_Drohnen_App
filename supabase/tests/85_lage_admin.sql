@@ -35,6 +35,10 @@ select tests.ok(tests.zeilen(tests.upsert('lagen', tests.lage(:'L5', :'org', :'e
 select tests.ok(tests.zeilen(tests.setze(:'L5', jsonb_build_object('details', jsonb_build_object('einsatzart', 'Brand', 'alarmZeit', :'ende',
   'alarmQuelle', 'LWZ', 'leitungFeuerwehr', 'HBI Huber', 'kontakt', 'TMO 1', 'beschreibung', repeat('x', 2000), 'bemerkungen', 'ok')))) = 1, 'Einsatzdetails gespeichert');
 select tests.fehler(tests.setze(:'L5', jsonb_build_object('details', jsonb_build_object('beschreibung', repeat('x', 2001)))), '23514', 'Beschreibung über 2000 abgelehnt');
+-- Migration …000019: formatierbare Bemerkung bis 10000 Zeichen, sonst unverändert
+select tests.ok(tests.zeilen(tests.setze(:'L5', jsonb_build_object('details', jsonb_build_object('bemerkungen', repeat('ä', 10000))))) = 1, 'Bemerkung mit 10000 Zeichen gespeichert');
+select tests.fehler(tests.setze(:'L5', jsonb_build_object('details', jsonb_build_object('bemerkungen', repeat('x', 10001)))), '23514', 'Bemerkung über 10000 abgelehnt');
+select tests.fehler(tests.setze(:'L5', '{"details":{"bemerkungFormatiert":"x"}}'), '23514', 'weiteres unbekanntes Feld abgelehnt');
 select tests.fehler(tests.setze(:'L5', jsonb_build_object('details', jsonb_build_object('kontakt', repeat('x', 201)))), '23514', 'Kontakt über 200 abgelehnt');
 select tests.fehler(tests.setze(:'L5', '{"details":{"bemerkungen":5}}'), '23514', 'Zahl statt Text abgelehnt');
 select tests.fehler(tests.setze(:'L5', '{"details":{"einsatzart":"Party"}}'), '23514', 'unbekannte Einsatzart abgelehnt');

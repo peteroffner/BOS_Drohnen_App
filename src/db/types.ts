@@ -474,6 +474,7 @@ export interface LageDetails {
   leitungFeuerwehr?: string
   kontakt?: string
   beschreibung?: string
+  /** Klartext mit einfacher Formatierung (features/einsatzleitung/bemerkung.ts), nie HTML */
   bemerkungen?: string
 }
 

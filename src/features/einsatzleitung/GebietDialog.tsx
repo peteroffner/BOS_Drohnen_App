@@ -1,10 +1,13 @@
 import { ClipboardCopy, Download, Move, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Button, Modal, Segmented, TextArea, TextInput } from '../../components/ui'
-import type { Auftrag, LageObjekt, LageObjektArt } from '../../db/types'
+import type { Auftrag, GeoPunkt, LageObjekt, LageObjektArt } from '../../db/types'
 import { objektLoeschen, objektSpeichern, useAkteur } from './data'
 import { fmtDms, fmtGrad, kmlDateiname, kmlErzeugen, kopierText, punkteVon } from './export'
 import { Fehler } from './Fehler'
+import { fmtKoordinaten, koordinatenParsen } from './koordinaten'
+import { KoordinatenEingabe } from './KoordinatenEingabe'
+import { PunktVorschau } from './LageKarte'
 import { AUFTRAG_ART_LABEL, AUFTRAG_STATUS_LABEL, MAX_NAME, MAX_NOTIZ, OBJEKT_ART_LABEL, type LageTeam } from './logik'
 import { AUFTRAG_STATUS_FARBE, GEBIET_FARBE, useAktion } from './ui'
 
@@ -26,6 +29,7 @@ export function GebietDialog({
   darfBearbeiten,
   alleArten,
   onForm,
+  onVerschoben,
   onClose,
 }: {
   objekt: LageObjekt
@@ -37,6 +41,8 @@ export function GebietDialog({
   alleArten: boolean
   /** Position/Form auf der Karte ändern */
   onForm: () => void
+  /** Punkt wurde über die Koordinaten versetzt */
+  onVerschoben: (p: GeoPunkt) => void
   onClose: () => void
 }) {
   const wer = useAkteur()
@@ -57,7 +63,7 @@ export function GebietDialog({
     }
   }
 
-  if (bearbeiten && darfBearbeiten) return <ObjektBearbeiten objekt={objekt} alleArten={alleArten} onFertig={() => setBearbeiten(false)} />
+  if (bearbeiten && darfBearbeiten) return <ObjektBearbeiten objekt={objekt} alleArten={alleArten} onVerschoben={onVerschoben} onFertig={() => setBearbeiten(false)} />
 
   return (
     <Modal open onClose={onClose} title={<span className="break-words">{objekt.name}</span>}>
@@ -156,8 +162,18 @@ export function GebietDialog({
   )
 }
 
-/** Name, Art, Notiz und (bei Gebieten) Farbe ändern */
-function ObjektBearbeiten({ objekt, alleArten, onFertig }: { objekt: LageObjekt; alleArten: boolean; onFertig: () => void }) {
+/** Name, Art, Notiz, bei Punkten die Koordinaten und bei Gebieten die Farbe ändern */
+function ObjektBearbeiten({
+  objekt,
+  alleArten,
+  onVerschoben,
+  onFertig,
+}: {
+  objekt: LageObjekt
+  alleArten: boolean
+  onVerschoben: (p: GeoPunkt) => void
+  onFertig: () => void
+}) {
   const wer = useAkteur()
   const polygon = objekt.geometrie.typ === 'polygon'
   const arten: LageObjektArt[] = !alleArten ? [objekt.art] : polygon ? ['suchgebiet', 'sperrzone'] : ['poi', 'gefahr', 'startpunkt', 'befund']
@@ -165,12 +181,23 @@ function ObjektBearbeiten({ objekt, alleArten, onFertig }: { objekt: LageObjekt;
   const [name, setName] = useState(objekt.name)
   const [notiz, setNotiz] = useState(objekt.notiz ?? '')
   const [farbe, setFarbe] = useState(objekt.farbe)
+  const g = objekt.geometrie
+  const [vorbelegt] = useState(() => (g.typ === 'punkt' ? fmtKoordinaten(g) : ''))
+  const [koordinaten, setKoordinaten] = useState(vorbelegt)
+  // nur bei geänderter Eingabe ersetzen – sonst würde das Runden den Punkt verschieben
+  const geaendert = !polygon && koordinaten !== vorbelegt
+  const eingegeben = polygon ? undefined : koordinatenParsen(koordinaten).punkt
   const { fehler, laeuft, ausfuehren } = useAktion()
   const speichern = async () => {
     const ok = await ausfuehren(() =>
-      objektSpeichern({ id: objekt.id, lageId: objekt.lageId, art, name, notiz, farbe, geometrie: objekt.geometrie }, wer),
+      objektSpeichern(
+        { id: objekt.id, lageId: objekt.lageId, art, name, notiz, farbe, geometrie: geaendert && eingegeben ? { typ: 'punkt', ...eingegeben } : objekt.geometrie },
+        wer,
+      ),
     )
-    if (ok) onFertig()
+    if (!ok) return
+    if (geaendert && eingegeben) onVerschoben(eingegeben)
+    onFertig()
   }
   return (
     <Modal
@@ -182,7 +209,7 @@ function ObjektBearbeiten({ objekt, alleArten, onFertig }: { objekt: LageObjekt;
           <Button variant="secondary" onClick={onFertig}>
             Abbrechen
           </Button>
-          <Button disabled={laeuft || !name.trim()} onClick={() => void speichern()}>
+          <Button disabled={laeuft || !name.trim() || (geaendert && !eingegeben)} onClick={() => void speichern()}>
             Speichern
           </Button>
         </>
@@ -192,6 +219,12 @@ function ObjektBearbeiten({ objekt, alleArten, onFertig }: { objekt: LageObjekt;
         <Segmented label="Art" value={art} onChange={setArt} options={arten.map((a) => ({ value: a, label: OBJEKT_ART_LABEL[a] }))} />
         <TextInput label="Name" value={name} maxLength={MAX_NAME} onChange={(e) => setName(e.target.value)} />
         <TextArea label="Notiz (optional)" value={notiz} maxLength={MAX_NOTIZ} onChange={(e) => setNotiz(e.target.value)} />
+        {!polygon && (
+          <>
+            <KoordinatenEingabe wert={koordinaten} onChange={setKoordinaten} />
+            {eingegeben && <PunktVorschau punkt={eingegeben} art={art} />}
+          </>
+        )}
         {polygon && (
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex flex-col">

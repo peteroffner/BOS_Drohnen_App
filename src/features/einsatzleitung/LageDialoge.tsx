@@ -5,8 +5,10 @@ import { useNavigate } from 'react-router-dom'
 import { Button, Modal, Select, TextArea, TextInput } from '../../components/ui'
 import type { Lage, LageDetails } from '../../db/types'
 import { fmtDatumZeit, fromLocalInput, toLocalInput } from '../../lib/format'
+import { BemerkungEditor } from './BemerkungEditor'
 import { einsatzleiterSetzen, lageBearbeiten, lageLoeschen, useAkteur } from './data'
 import { Fehler } from './Fehler'
+import { Formatiert } from './Formatiert'
 import { LeiterFeld, useKandidaten } from './LeiterFeld'
 import { EINSATZARTEN, MAX_DETAIL_KURZ, MAX_DETAIL_LANG, MAX_NAME, type LageRechte } from './logik'
 import { useAktion } from './ui'
@@ -28,9 +30,6 @@ export function DetailsDialog({ lage, darfBearbeiten, onClose }: { lage: Lage; d
   const set = (teil: Partial<LageDetails>) => setD((x) => ({ ...x, ...teil }))
   const eingabe = (feld: 'alarmQuelle' | 'leitungFeuerwehr' | 'kontakt') => (
     <TextInput label={FELDER.find((f) => f.feld === feld)!.label} value={d[feld] ?? ''} maxLength={MAX_DETAIL_KURZ} onChange={(e) => set({ [feld]: e.target.value })} />
-  )
-  const lang = (feld: 'beschreibung' | 'bemerkungen') => (
-    <TextArea label={FELDER.find((f) => f.feld === feld)!.label} rows={4} value={d[feld] ?? ''} maxLength={MAX_DETAIL_LANG} onChange={(e) => set({ [feld]: e.target.value })} />
   )
   const vorhanden = FELDER.filter((f) => lage.details?.[f.feld])
 
@@ -71,8 +70,8 @@ export function DetailsDialog({ lage, darfBearbeiten, onClose }: { lage: Lage; d
             {eingabe('alarmQuelle')}
             {eingabe('leitungFeuerwehr')}
             {eingabe('kontakt')}
-            {lang('beschreibung')}
-            {lang('bemerkungen')}
+            <TextArea label="Lagebeschreibung" rows={4} value={d.beschreibung ?? ''} maxLength={MAX_DETAIL_LANG} onChange={(e) => set({ beschreibung: e.target.value })} />
+            <BemerkungEditor label="Bemerkungen" wert={d.bemerkungen ?? ''} onChange={(bemerkungen) => set({ bemerkungen })} />
             <Fehler text={fehler} />
           </>
         ) : vorhanden.length === 0 ? (
@@ -82,7 +81,13 @@ export function DetailsDialog({ lage, darfBearbeiten, onClose }: { lage: Lage; d
             {vorhanden.map(({ feld, label }) => (
               <div key={feld}>
                 <dt className="text-xs text-gray-600">{label}</dt>
-                <dd className="whitespace-pre-wrap break-words text-sm font-semibold">{feld === 'alarmZeit' ? fmtDatumZeit(lage.details![feld]!) : lage.details![feld]}</dd>
+                {feld === 'bemerkungen' ? (
+                  <dd>
+                    <Formatiert text={lage.details!.bemerkungen!} />
+                  </dd>
+                ) : (
+                  <dd className="whitespace-pre-wrap break-words text-sm font-semibold">{feld === 'alarmZeit' ? fmtDatumZeit(lage.details![feld]!) : lage.details![feld]}</dd>
+                )}
               </div>
             ))}
           </dl>
