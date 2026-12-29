@@ -466,6 +466,8 @@ function ReservierungZeile({ r, daten, gName, onBearbeiten }: { r: Reservierung;
   const s = anzeigeStatus(r, daten.ausleihen)
   // lokaler Modus (keine Mitgliedschaft) = alles erlaubt
   const eigen = !m || r.beantragtVon.userId === m.userId
+  /** eigener, noch nicht entschiedener Antrag: darf der Antragsteller selbst löschen (Server erlaubt das ebenfalls) */
+  const eigenerAntrag = darfBeantragen && eigen && r.status === 'beantragt' && s === 'beantragt'
   const darfStornieren = (darfEntscheiden || (darfBeantragen && eigen)) && (s === 'beantragt' || s === 'genehmigt')
   const konflikte = s === 'beantragt' || s === 'genehmigt' ? ueberschneidungen(r, daten.reservierungen, daten.ausleihen) : []
   const geraet = daten.geraete.find((g) => g.id === r.geraetId)
@@ -539,9 +541,9 @@ function ReservierungZeile({ r, daten, gName, onBearbeiten }: { r: Reservierung;
             Wiederherstellen als {r.statusVorStorno === 'genehmigt' ? 'genehmigt' : 'Antrag'}
           </Button>
         )}
-        {(s === 'storniert' || s === 'abgelehnt') && darfEntscheiden && (
+        {(((s === 'storniert' || s === 'abgelehnt') && darfEntscheiden) || eigenerAntrag) && (
           <Button size="sm" variant="ghost" icon={<Trash2 size={16} />} onClick={() => setLoeschen(true)}>
-            Löschen
+            {eigenerAntrag && !darfEntscheiden ? 'Antrag löschen' : 'Löschen'}
           </Button>
         )}
         {darfStornieren && (
