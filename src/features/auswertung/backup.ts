@@ -11,7 +11,7 @@ export const BACKUP_ERINNERUNG_TAGE = 30
 export const MAX_BACKUP_BYTES = 100 * 1024 * 1024
 const MAX_ID_LAENGE = 200
 
-export const TABELLEN = ['organisationen', 'piloten', 'geraete', 'einsaetze', 'wartungen', 'maengel', 'ausleihen', 'reservierungen', 'termine', 'einstellungen'] as const
+export const TABELLEN = ['organisationen', 'piloten', 'geraete', 'einsaetze', 'wartungen', 'maengel', 'ausleihen', 'reservierungen', 'termine', 'lagen', 'lage_teams', 'lage_objekte', 'auftraege', 'lage_tagebuch', 'einstellungen'] as const
 export type Tabelle = (typeof TABELLEN)[number]
 
 export const TABELLEN_LABEL: Record<Tabelle, string> = {
@@ -24,8 +24,19 @@ export const TABELLEN_LABEL: Record<Tabelle, string> = {
   ausleihen: 'Verleih',
   reservierungen: 'Reservierungen',
   termine: 'Termine',
+  lagen: 'Lagen',
+  lage_teams: 'Lage-Teams',
+  lage_objekte: 'Lageobjekte',
+  auftraege: 'Aufträge',
+  lage_tagebuch: 'Lagetagebuch',
   einstellungen: 'Einstellungen',
 }
+
+/**
+ * Einsatzleitung wird beim Wiederherstellen ergänzt, nie geleert: Das Lagetagebuch ist
+ * unveränderlich, und ältere Backups ohne diese Tabellen dürfen keine Lagen löschen.
+ */
+const ZUSAMMENFUEHREN: ReadonlySet<Tabelle> = new Set<Tabelle>(['lagen', 'lage_teams', 'lage_objekte', 'auftraege', 'lage_tagebuch'])
 
 export interface BackupDatei {
   format: typeof BACKUP_FORMAT
@@ -119,8 +130,12 @@ export function backupValidieren(eingabe: unknown, optionen: { eigeneOrgId?: str
  */
 export async function backupWiederherstellen(db: BosDb, b: BackupDatei, jetzt = new Date()): Promise<void> {
   await db.transaction('rw', TABELLEN.map((t) => db.table(t)), async () => {
-    for (const t of TABELLEN) await db.table(t).clear()
-    for (const t of TABELLEN) if (b.tabellen[t].length) await db.table(t).bulkAdd(b.tabellen[t])
+    for (const t of TABELLEN) if (!ZUSAMMENFUEHREN.has(t)) await db.table(t).clear()
+    for (const t of TABELLEN) {
+      if (!b.tabellen[t].length) continue
+      if (ZUSAMMENFUEHREN.has(t)) await db.table(t).bulkPut(b.tabellen[t])
+      else await db.table(t).bulkAdd(b.tabellen[t])
+    }
     const aktiv = (await db.einstellungen.get(AKTIVE_ORG_KEY))?.value as string | undefined
     if (!aktiv || !(await db.organisationen.get(aktiv))) {
       const erste = (b.tabellen.organisationen[0] as { id: string }).id

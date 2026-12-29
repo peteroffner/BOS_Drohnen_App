@@ -73,6 +73,8 @@ export default defineConfig(({ mode }) => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+          // Web Push (public/sw-push.js, same-origin). Relativ zum Service Worker, gilt also für jeden Basis-Pfad.
+          importScripts: ['sw-push.js'],
         },
       }),
     ],

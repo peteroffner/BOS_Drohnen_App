@@ -45,6 +45,10 @@ const PULL_UEBERLAPPUNG_MS = 10_000
 const DEBOUNCE_REALTIME_MS = 1_500
 const DEBOUNCE_AENDERUNG_MS = 2_000
 
+/** Nur anhängen (Server erlaubt kein UPDATE): erneut Gesendetes wird ignoriert */
+const NUR_ANHAENGEN: ReadonlySet<SyncTabelle> = new Set<SyncTabelle>(['lage_tagebuch'])
+const upsertOptionen = (t: SyncTabelle) => ({ onConflict: 'id', ...(NUR_ANHAENGEN.has(t) ? { ignoreDuplicates: true } : {}) })
+
 const SYNC_ORG_KEY = 'sync:org'
 const LETZTER_SYNC_KEY = 'sync:letzterSync'
 const cursorKey = (t: SyncTabelle) => `sync:cursor:${t}`
@@ -268,23 +272,45 @@ async function durchlauf(gen: number): Promise<void> {
 
 async function push(gen: number): Promise<void> {
   const offen = await db.outbox.where('status').equals('offen').sortBy('seq')
+  // Beendete Lagen erst NACH ihren Inhalten senden – der Server lehnt Schreiben in beendete Lagen ab
+  const beendet = await beendeteLagenVorbereiten(offen.filter((e) => e.tabelle === 'lagen' && e.op === 'put'))
   for (const t of SYNC_TABELLEN) {
     if (gen !== generation) return
-    const eintraege = offen.filter((e) => e.tabelle === t)
-    if (!eintraege.length) continue
-    for (let i = 0; i < eintraege.length; i += PUSH_BATCH) {
-      const chunk = eintraege.slice(i, i + PUSH_BATCH)
-      const datensaetze = (await tabelle(t).bulkGet(chunk.map((e) => e.id))) as (Datensatz | undefined)[]
-      const puts: { e: OutboxEintrag; d: Datensatz }[] = []
-      const deletes: OutboxEintrag[] = []
-      chunk.forEach((e, j) => {
-        const d = datensaetze[j]
-        if (e.op === 'put' && d) puts.push({ e, d })
-        else deletes.push(e) // op delete oder Datensatz lokal nicht mehr vorhanden
-      })
-      await pushPuts(t, puts)
-      await pushDeletes(t, deletes)
-    }
+    await pushTabelle(t, offen.filter((e) => e.tabelle === t && !beendet.includes(e)))
+  }
+  if (gen !== generation) return
+  await pushTabelle('lagen', beendet)
+}
+
+/** Offline angelegte UND beendete Lagen zuerst als aktiv anlegen (vorhandene bleiben unberührt). */
+async function beendeteLagenVorbereiten(eintraege: OutboxEintrag[]): Promise<OutboxEintrag[]> {
+  const lagen = (await tabelle('lagen').bulkGet(eintraege.map((e) => e.id))) as (Datensatz | undefined)[]
+  const beendet: OutboxEintrag[] = []
+  for (const [i, d] of lagen.entries()) {
+    if (d?.status !== 'beendet') continue
+    beendet.push(eintraege[i])
+    const r = await client!
+      .from('lagen')
+      .upsert([zeile('lagen', { ...d, status: 'aktiv', ende: undefined })], { onConflict: 'id', ignoreDuplicates: true })
+    if (r.error && !istAblehnung(r.error, r.status)) return temporaer([eintraege[i]], r.error)
+  }
+  return beendet
+}
+
+async function pushTabelle(t: SyncTabelle, eintraege: OutboxEintrag[]): Promise<void> {
+  if (!eintraege.length) return
+  for (let i = 0; i < eintraege.length; i += PUSH_BATCH) {
+    const chunk = eintraege.slice(i, i + PUSH_BATCH)
+    const datensaetze = (await tabelle(t).bulkGet(chunk.map((e) => e.id))) as (Datensatz | undefined)[]
+    const puts: { e: OutboxEintrag; d: Datensatz }[] = []
+    const deletes: OutboxEintrag[] = []
+    chunk.forEach((e, j) => {
+      const d = datensaetze[j]
+      if (e.op === 'put' && d) puts.push({ e, d })
+      else deletes.push(e) // op delete oder Datensatz lokal nicht mehr vorhanden
+    })
+    await pushPuts(t, puts)
+    await pushDeletes(t, deletes)
   }
 }
 
@@ -300,13 +326,13 @@ async function pushPuts(t: SyncTabelle, puts: { e: OutboxEintrag; d: Datensatz }
   const c = client!
   const { error, status } = await c.from(t).upsert(
     puts.map((p) => zeile(t, p.d)),
-    { onConflict: 'id' },
+    upsertOptionen(t),
   )
   if (!error) return erledigt(puts.map((p) => p.e))
   if (!istAblehnung(error, status)) return temporaer(puts.map((p) => p.e), error)
   // Mindestens ein Datensatz abgelehnt → einzeln senden, um ihn zu finden
   for (const p of puts) {
-    const r = await c.from(t).upsert([zeile(t, p.d)], { onConflict: 'id' })
+    const r = await c.from(t).upsert([zeile(t, p.d)], upsertOptionen(t))
     if (!r.error) await erledigt([p.e])
     else if (istAblehnung(r.error, r.status)) await ablehnen(t, p.e, fehlerText(r.error))
     else return temporaer([p.e], r.error)
@@ -416,6 +442,8 @@ async function pullTabelle(t: SyncTabelle, org: string, gen: number): Promise<vo
       q = q.gte('updated_at', mitUeberlappung(cursor))
     }
     const { data, error } = await q.order('updated_at', { ascending: true }).order('id', { ascending: true }).limit(SEITE)
+    // Tabelle am Server noch nicht angelegt (App vor der Migration ausgerollt): nur diese überspringen
+    if (error && (error.code === 'PGRST205' || error.code === '42P01')) return
     if (error) throw new TemporaerFehler(`Abruf ${t} fehlgeschlagen: ${error.message}`)
     const zeilen = (data ?? []) as ServerZeile[]
     if (gen !== generation) return

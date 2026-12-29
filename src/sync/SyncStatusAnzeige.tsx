@@ -12,6 +12,12 @@ const TABELLEN_NAME: Record<string, string> = {
   einsaetze: 'Einsatz',
   wartungen: 'Wartung',
   maengel: 'Mangel',
+  lagen: 'Lage',
+  lage_teams: 'Teamstatus',
+  lage_objekte: 'Markierung',
+  auftraege: 'Auftrag',
+  lage_tagebuch: 'Tagebuch-Eintrag',
+  lage_medien: 'Foto',
 }
 
 type Zustand = 'offline' | 'fehler' | 'abgelehnt' | 'laeuft' | 'ausstehend' | 'synchron'

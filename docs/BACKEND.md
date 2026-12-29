@@ -65,3 +65,58 @@ Die **Rolle ist die Obergrenze**; der Administrator kann pro Benutzer Module/Fun
 - `.env.local` (lokal, nicht im Git) bzw. GitHub-Repo-Variablen `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` für den Pages-Build. Der Anon-/Publishable-Key ist öffentlich; der **service_role-Key gehört niemals in den Client oder ins Repo**.
 - Migrationen: `supabase/migrations/*.sql`, RLS-Tests: `supabase/tests/*.sql`.
 - Auth-Einstellungen im Supabase-Dashboard: E-Mail/Passwort aktiv, Site-URL = `https://peteroffner.github.io/BOS_Drohnen_App/`, Redirect-URLs inkl. `http://localhost:5173/**`.
+
+## Push & Foto-Löschung (Migration `20261229000017_push.sql`, Edge Function `lage-aufraeumen`)
+Fotos der Einsatzleitung (Bucket `lage-medien`, Tabelle `lage_medien`) werden **höchstens 7 Tage** aufbewahrt; etwa 24 Stunden vor dem Löschen gibt es eine Push-Benachrichtigung.
+
+**Ablauf.** `pg_cron` ruft um 06:15 und 18:15 UTC über `pg_net` die Function auf. Sie
+- löscht Fotos, deren `loeschenAb` (spätestens `erstelltAm` + 7 Tage) vor dem nächsten Lauf liegt (also bis zu 12 h früher), setzt `deleted = true` und leert `data.pfad`;
+- löscht als Sicherheitsnetz jede Datei im Bucket, deren Upload so alt ist, mit oder ohne Datensatz;
+- erinnert Admins, Sachbearbeiter (`teamleiter`) und den Einsatzleiter der Lage (`data.erinnertAm` verhindert Wiederholungen).
+
+Wird ein Foto erst kurz vor Ablauf synchronisiert, kann es ohne Erinnerung gelöscht werden. Wo Push nicht geht, dient `fotosLaufenAb()` (`src/features/push/logik.ts`) für einen Hinweis in der App.
+
+**App.** Einstellungen → „Benachrichtigungen“ (je Gerät). iPhone/iPad: nur als App vom Home-Bildschirm, ab iOS 16.4. Beim Abmelden wird das Abo des Geräts entfernt. Push-Handler: `public/sw-push.js`; er wird erst aktiv, nachdem „Neue Version verfügbar → Neu laden“ bestätigt wurde.
+
+**Sicherheit.** `push_config` (VAPID-Schlüssel, Cron-Token) ist nur für `service_role` und den SQL-Editor lesbar. Das Token erzeugt die Migration, das VAPID-Paar die Function beim ersten Lauf – niemand muss es sehen oder kopieren. Die Function läuft ohne JWT-Prüfung und verlangt stattdessen das Cron-Token (Vergleich in konstanter Zeit). Push-Ziele sind auf bekannte Push-Dienste beschränkt, Weiterleitungen werden nicht verfolgt. Pfade aus Client-Daten werden vor dem Löschen geprüft (`<org>/<lage>/<datei>` der eigenen Organisation).
+
+### Einrichtung durch den Administrator (Supabase-Dashboard, einmalig)
+Voraussetzung: Die Migrationen `…000016_einsatzleitung.sql` und `…000017_push.sql` sind eingespielt (SQL Editor, in dieser Reihenfolge).
+
+1. **Database → Extensions**: `pg_cron` suchen und aktivieren, dann `pg_net` aktivieren.
+2. **Edge Functions → Deploy a new function → Via Editor**.
+3. Name exakt `lage-aufraeumen`. Den Beispielcode in `index.ts` vollständig durch den Inhalt von `supabase/functions/lage-aufraeumen/index.ts` ersetzen → **Deploy function**.
+4. In der Function unter **Details/Settings** den Schalter **„Verify JWT“** (auch „Verify JWT with legacy secret“) **ausschalten** → **Save**. Secrets müssen keine angelegt werden.
+5. **SQL Editor**, ausführen:
+   ```sql
+   select public.push_zeitplan_einrichten();  -- Ergebnis: „Zeitplan aktiv …“
+   select public.push_cron_aufruf();          -- erster Lauf, erzeugt die VAPID-Schlüssel
+   ```
+6. Etwa eine Minute warten, dann prüfen:
+   ```sql
+   select status_code, content from net._http_response order by created desc limit 1;  -- 200
+   select public.push_public_key() is not null;                                        -- true
+   select jobname, schedule, active from cron.job where jobname = 'bos-lage-aufraeumen';
+   ```
+7. In der App: neu laden, **Einstellungen → Benachrichtigungen → Aktivieren**.
+
+Anderes Supabase-Projekt: vorher `update public.push_config set funktion_url = 'https://<ref>.supabase.co/functions/v1/lage-aufraeumen';`.
+Anderer Basis-Pfad der App: Function-Secret `APP_BASIS` setzen (Standard `/BOS_Drohnen_App/`).
+
+## Einsatzleitung (Migration `20261229000016_einsatzleitung.sql`)
+
+Tabellen `lagen`, `lage_teams` (id = `<lageId>_<einsatzId>`), `lage_objekte`, `auftraege`, `lage_tagebuch`, `lage_medien`; Storage-Bucket `lage-medien` (privat, `<org_id>/<lage_id>/<medium_id>.jpg|png|webp`, 10 MB). Client: `src/features/einsatzleitung/`.
+
+**Vor dem Ausrollen der App einspielen** (fehlende Tabellen werden beim Abruf übersprungen, Schreiben würde fehlschlagen).
+
+| | admin / teamleiter | pilot | leser | Einsatzleiter der Lage (jede Rolle) |
+|---|---|---|---|---|
+| Lesen (eigene Org) | ja | ja | ja | ja |
+| Lage anlegen | ja | – | – | – |
+| Führen (Lage, Objekte, Aufträge) | ja | – | – | ja |
+| Melden (Status, Position, Auftragsstatus, Befund, Tagebuch, Fotos) | ja | ja | – | ja |
+
+- Schreiben nur in aktiver Lage; reaktivieren nur admin. Ausnahme: Tagebuch-Einträge mit Zeitpunkt vor dem Ende werden bis 24 h danach angenommen (offline erfasst).
+- Lagetagebuch ist append-only (auch für service_role); der Autorenname wird vom Server gesetzt. Der Sync sendet mit `ignoreDuplicates`.
+- Foto-Dateien ansehen darf nur, wer melden darf; die Metadaten sehen alle Mitglieder.
+- Policies sind grob (Org + Führen/Melden), weil der Sync per Upsert schreibt; die Feinregeln stehen in `tg_lage_schutz`.

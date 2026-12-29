@@ -23,7 +23,7 @@ describe('Baum-Ableitung', () => {
   it('Schlüssel entsprechen dem Server-Muster', () => {
     const muster = /^([a-z]+\.)?[a-z_]+$/
     for (const k of [...MODUL_SCHLUESSEL, ...Object.keys(AKTION_MODUL)]) expect(k).toMatch(muster)
-    expect(FREIGABE_BAUM.length).toBe(9)
+    expect(FREIGABE_BAUM.length).toBe(10)
   })
 })
 

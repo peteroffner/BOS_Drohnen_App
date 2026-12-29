@@ -6,6 +6,7 @@ import { QUALIFIKATION_LABEL } from '../../lib/stats'
 import { useOrg } from '../../lib/useOrg'
 import { useDarf } from '../auth/kontext'
 import { BackupCard } from '../auswertung/BackupCard'
+import { BenachrichtigungenKarte } from '../push/BenachrichtigungenKarte'
 import { ORG_TYPEN } from './orgTypen'
 
 export function EinstellungenPage() {
@@ -18,6 +19,7 @@ export function EinstellungenPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <OrgForm key={org.id + 'o'} org={org} nurAnsicht={!darfEinstellungen} />
         <RegelnForm key={org.id + 'r'} org={org} nurAnsicht={!darfEinstellungen} />
+        <BenachrichtigungenKarte />
         <div className="lg:col-span-2">
           <BackupCard />
         </div>

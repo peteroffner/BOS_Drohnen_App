@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardList, Cog, Gauge, Home, Map, Plane, TriangleAlert, UserCog, Users, CalendarDays } from 'lucide-react'
+import { BookOpen, ClipboardList, Cog, Gauge, Home, Map, Plane, Radar, TriangleAlert, UserCog, Users, CalendarDays } from 'lucide-react'
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { BenutzerBereich } from '../features/auth/BenutzerBereich'
@@ -17,6 +17,7 @@ type NavEintrag = { to: string; label: string; icon: ReactNode; mobile?: boolean
 const NAV: NavEintrag[] = [
   { to: '/', label: 'Start', icon: <Home size={22} />, mobile: true },
   { to: '/einsaetze', label: 'Einsätze', icon: <ClipboardList size={22} />, mobile: true, modul: 'modul.einsaetze' },
+  { to: '/einsatzleitung', label: 'Einsatzleitung', icon: <Radar size={22} />, modul: 'modul.einsatzleitung' },
   { to: '/flugbuch', label: 'Flugbuch', icon: <BookOpen size={22} />, mobile: true, modul: 'modul.flugbuch' },
   { to: '/piloten', label: 'Piloten', icon: <Users size={22} />, mobile: true, modul: 'modul.piloten' },
   { to: '/geraete', label: 'Geräte', icon: <Plane size={22} />, modul: 'modul.geraete' },
@@ -60,6 +61,8 @@ export function Layout() {
   const org = useOrg()
   const nav = useNav()
   const { pathname } = useLocation()
+  // die Lagekarte nutzt die ganze Fläche
+  const vollbild = /^\/einsatzleitung\/[^/]+$/.test(pathname)
   // alle Seiten im Leerlauf vorladen: Seitenwechsel ohne Netz, robust gegen neue Deploys
   useEffect(() => seitenVorladen(), [])
   return (
@@ -110,7 +113,7 @@ export function Layout() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-4 md:px-6 md:pb-8 md:pt-6">
+        <main className={vollbild ? 'w-full min-w-0 flex-1 pb-24 md:pb-0' : 'mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-4 md:px-6 md:pb-8 md:pt-6'}>
           <SeitenFehlerGrenze resetKey={pathname}>
             <Suspense fallback={<SeiteLaedt />}>
               <Outlet />

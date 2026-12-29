@@ -583,3 +583,20 @@ describe('Lokale Daten', () => {
     expect(keys.filter((k) => k.startsWith('sync:') || k === AKTIVE_ORG_KEY)).toEqual([])
   })
 })
+
+describe('Einsatzleitung', () => {
+  it('beendete Lage wird nach ihren Inhalten gesendet; Tagebuch nur anhängend', async () => {
+    const server = new FakeServer()
+    konfiguriereSync({ client: server.client(), cloud: true })
+    setzeErfassungAktiv(true)
+    await db.lagen.put({ id: 'L', orgId: 'o', name: 'x', status: 'beendet', beginn: '2026', ende: '2026', einsatzleiter: { name: 'EL' } })
+    await db.lage_tagebuch.put({ id: 'T', orgId: 'o', lageId: 'L', zeit: '2026', autor: 'a', text: 'x', art: 'eintrag' })
+    await __test.push()
+    expect(server.aufrufe.filter((a) => a.op === 'upsert').map((a) => a.tabelle)).toEqual(['lagen', 'lage_tagebuch', 'lagen'])
+    expect(server.tab('lagen').get('L')?.data.status).toBe('beendet')
+    expect(await db.outbox.count()).toBe(0)
+    setzeErfassungAktiv(false)
+    await db.lagen.clear()
+    await db.lage_tagebuch.clear()
+  })
+})

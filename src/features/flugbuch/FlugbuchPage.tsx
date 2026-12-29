@@ -1,6 +1,6 @@
 import { BookOpen, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import type { EinsatzArt } from '../../db/types'
 import { Badge, Button, EmptyState, PageHeader, Select, TextInput } from '../../components/ui'
 import { formatStunden } from '../../lib/calc'
@@ -9,8 +9,7 @@ import { useOrg } from '../../lib/useOrg'
 import { useEinsaetze, useGeraete, usePiloten } from '../einsatz/data'
 import { ART_LABEL, ART_OPTIONEN } from '../einsatz/logic/einsatz'
 import { filtereFlugbuch, flugbuchSumme, flugbuchZeilen, type FlugbuchFilter, type FlugbuchZeile } from './flugbuch'
-
-const ART_KURZ: Record<EinsatzArt, string> = { einsatz: 'Einsatz', training: 'Ausbildung', checkflug: 'Checkflug' }
+import { FlugbuchTabelle } from './FlugbuchTabelle'
 
 export function FlugbuchPage() {
   const org = useOrg()
@@ -18,7 +17,6 @@ export function FlugbuchPage() {
   const einsaetze = useEinsaetze(orgId)
   const piloten = usePiloten(orgId)
   const geraete = useGeraete(orgId)
-  const nav = useNavigate()
   const [f, setF] = useState<FlugbuchFilter>({})
   if (!einsaetze || !piloten || !geraete) return null
 
@@ -82,70 +80,8 @@ export function FlugbuchPage() {
             ))}
           </ul>
 
-          {/* Tablet/Desktop: Tabelle (bewusst horizontal scrollbar) */}
-          <div className="hidden overflow-x-auto rounded-lg border border-linie bg-white md:block">
-            <table className="w-full min-w-[1300px] text-left text-sm">
-              <thead className="bg-flaeche text-xs uppercase tracking-wide text-gray-600">
-                <tr>
-                  {['#', 'Datum', 'Pilot', 'Gerät', 'Einsatzort', 'Startpunkt', 'Start', 'Landung', 'Dauer', 'Durchführung', 'Payload', 'Einsatz / Ausbildung', 'Beschreibung', 'Einsatzleiter', 'Unfall', 'Bemerkungen'].map(
-                    (h) => (
-                      <th key={h} className="whitespace-nowrap px-2 py-2">
-                        {h}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {zeilen.map((z) => (
-                  <tr
-                    key={z.flugId}
-                    className="cursor-pointer border-t border-linie align-top hover:bg-flaeche"
-                    onClick={() => nav(`/einsaetze/${z.einsatz.id}`)}
-                  >
-                    <td className="px-2 py-2 font-bold tabular-nums">
-                      <Link to={`/einsaetze/${z.einsatz.id}`} onClick={(e) => e.stopPropagation()} className="text-rot-700">
-                        {z.lfdNr}
-                      </Link>
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-2 tabular-nums">{fmtDatum(z.start)}</td>
-                    <td className="px-2 py-2">
-                      {z.pilot}
-                      {z.pilotwechsel && (
-                        <span className="block whitespace-nowrap text-xs text-gray-600" data-testid="flugbuch-pilotwechsel">
-                          {z.pilotwechsel}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-2 py-2">{z.geraet}</td>
-                    <td className="px-2 py-2">{z.einsatzort}</td>
-                    <td className="px-2 py-2" data-testid="flugbuch-startpunkt">
-                      {z.startpunkt}
-                    </td>
-                    <td className="px-2 py-2 tabular-nums">{fmtZeit(z.start)}</td>
-                    <td className="px-2 py-2 tabular-nums">{z.landung ? fmtZeit(z.landung) : <Badge color="rot">läuft</Badge>}</td>
-                    <td className="whitespace-nowrap px-2 py-2 tabular-nums">{z.landung ? `${z.minuten} min` : ''}</td>
-                    <td className="px-2 py-2">{z.einsatz.flugart}</td>
-                    <td className="px-2 py-2">{z.einsatz.payload}</td>
-                    <td className="px-2 py-2">{ART_KURZ[z.art]}</td>
-                    <td className="px-2 py-2">{z.beschreibung}</td>
-                    <td className="px-2 py-2">{z.einsatzleiter}</td>
-                    <td className="px-2 py-2">{z.einsatz.unfall ? <Badge color="rot">ja</Badge> : 'nein'}</td>
-                    <td className="px-2 py-2">{z.bemerkung}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-linie bg-flaeche font-bold">
-                  <td className="px-2 py-2" colSpan={8}>
-                    Summe: {summe.fluege} {summe.fluege === 1 ? 'Flug' : 'Flüge'}
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-2 tabular-nums">{formatStunden(summe.minuten)}</td>
-                  <td colSpan={7} />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          {/* Tablet/Desktop: Tabelle mit einstellbaren Spalten */}
+          <FlugbuchTabelle zeilen={zeilen} alle={alle} summe={summe} />
         </>
       )}
     </>

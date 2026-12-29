@@ -5,6 +5,7 @@ import { Card, cx, EmptyState } from '../../components/ui'
 import { useOrg } from '../../lib/useOrg'
 import { useDarf } from '../auth/kontext'
 import { lokalesDatum } from '../reservierungen/logik'
+import { LageKachel } from '../einsatzleitung/LageKachel'
 import { useAusleihen } from '../geraete/daten'
 import { useKalenderDaten } from '../start/daten'
 import { LaufendeEinsaetze } from '../start/LaufendeEinsaetze'
@@ -79,6 +80,7 @@ export function StartPage() {
         </div>
         {darfAnlegen && <NeuerEinsatzButton className="hidden min-h-16 shrink-0 px-8 text-xl lg:flex" />}
       </div>
+      <LageKachel orgId={org.id} />
 
       <LaufendeEinsaetze einsaetze={offen} geraete={geraete} />
 

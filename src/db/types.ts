@@ -426,6 +426,127 @@ export interface Einsatz {
   aenderungen?: EinsatzAenderung[]
   erstelltAm: ISODate
   geaendertAm: ISODate
+  /** Lage (Einsatzleitung), der dieser Einsatz als Drohnenteam zugeordnet ist */
+  lageId?: ID
+  /** Anzeigename des Teams in der Lage, z. B. „Hornisse 1“ */
+  teamName?: string
+}
+
+// ---------------------------------------------------------------- Einsatzleitung
+
+export interface GeoPunkt {
+  lat: number
+  lng: number
+}
+
+export type LageStatus = 'aktiv' | 'beendet'
+
+export interface Einsatzleiter {
+  /** Supabase-User-ID – nur mit Konto kann die Person die Lage führen */
+  userId?: string
+  name: string
+  /** externe Person (nicht aus der eigenen Organisation) */
+  extern?: boolean
+}
+
+export interface Lage {
+  id: ID
+  orgId: ID
+  name: string
+  ort?: string
+  status: LageStatus
+  beginn: ISODate
+  ende?: ISODate
+  einsatzleiter: Einsatzleiter
+  mittelpunkt?: GeoPunkt
+  notiz?: string
+}
+
+export type TeamStatus = 'bereit' | 'fliegt' | 'landet' | 'akku' | 'pause' | 'abgemeldet'
+
+/** Gemeldeter Status eines Teams (= Einsatz) in einer Lage; id = `<lageId>_<einsatzId>` */
+export interface LageTeamStatus {
+  id: ID
+  orgId: ID
+  lageId: ID
+  einsatzId: ID
+  teamName?: string
+  status: TeamStatus
+  /** wann der Status zuletzt gesetzt wurde (nicht die Position) */
+  statusZeit?: ISODate
+  /** Standort des Teams (Handy), nicht der Drohne */
+  position?: GeoPunkt & { genauigkeitM?: number; zeit: ISODate }
+  /** Supabase-User-ID */
+  aktualisiertVon?: string
+}
+
+export type LageObjektArt = 'poi' | 'gefahr' | 'sperrzone' | 'suchgebiet' | 'startpunkt' | 'befund'
+
+export type LageGeometrie = ({ typ: 'punkt' } & GeoPunkt) | { typ: 'polygon'; punkte: GeoPunkt[] }
+
+export interface LageObjekt {
+  id: ID
+  orgId: ID
+  lageId: ID
+  art: LageObjektArt
+  name: string
+  geometrie: LageGeometrie
+  /** #rrggbb */
+  farbe?: string
+  notiz?: string
+  /** optional; Fotos sind auch über LageMedium.objektId verknüpft */
+  mediumIds?: ID[]
+}
+
+export type AuftragArt = 'suche' | 'erkundung' | 'waermebild' | 'dokumentation' | 'sonstiges'
+export type AuftragPrioritaet = 'normal' | 'hoch' | 'dringend'
+export type AuftragStatus = 'offen' | 'in_arbeit' | 'erledigt' | 'abgebrochen'
+
+export interface Auftrag {
+  id: ID
+  orgId: ID
+  lageId: ID
+  /** Team */
+  einsatzId?: ID
+  art: AuftragArt
+  /** LageObjekt */
+  gebietId?: ID
+  prioritaet: AuftragPrioritaet
+  hinweise?: string
+  status: AuftragStatus
+  erteiltVon: string
+  erteiltAm: ISODate
+  /** nur anhängen */
+  statusVerlauf: { zeit: ISODate; status: AuftragStatus; von: string; userId?: string }[]
+}
+
+export type TagebuchArt = 'eintrag' | 'status' | 'auftrag' | 'befund' | 'system'
+
+/** Lagetagebuch – unveränderlich (nur anhängen) */
+export interface LageTagebuch {
+  id: ID
+  orgId: ID
+  lageId: ID
+  zeit: ISODate
+  autor: string
+  userId?: string
+  text: string
+  art: TagebuchArt
+}
+
+/** Metadaten eines Fotos (Datei im privaten Storage-Bucket `lage-medien`) */
+export interface LageMedium {
+  id: ID
+  orgId: ID
+  lageId: ID
+  objektId?: ID
+  /** `<orgId>/<lageId>/<id>.jpg` */
+  pfad: string
+  erstelltAm: ISODate
+  /** = erstelltAm + 7 Tage */
+  loeschenAb: ISODate
+  mime: string
+  groesse: number
 }
 
 // ---------------------------------------------------------------- Checklisten-Vorlagen

@@ -10,6 +10,12 @@ import type {
   Ausleihe,
   Reservierung,
   Termin,
+  Lage,
+  LageTeamStatus,
+  LageObjekt,
+  Auftrag,
+  LageTagebuch,
+  LageMedium,
 } from './types'
 import { erfassungsMiddleware, type OutboxEintrag } from '../sync/erfassung'
 
@@ -28,6 +34,12 @@ export class BosDb extends Dexie {
   ausleihen!: EntityTable<Ausleihe, 'id'>
   reservierungen!: EntityTable<Reservierung, 'id'>
   termine!: EntityTable<Termin, 'id'>
+  lagen!: EntityTable<Lage, 'id'>
+  lage_teams!: EntityTable<LageTeamStatus, 'id'>
+  lage_objekte!: EntityTable<LageObjekt, 'id'>
+  auftraege!: EntityTable<Auftrag, 'id'>
+  lage_tagebuch!: EntityTable<LageTagebuch, 'id'>
+  lage_medien!: EntityTable<LageMedium, 'id'>
   /** Sync-Outbox (Cloud-Modus): ausstehende lokale Änderungen */
   outbox!: EntityTable<OutboxEintrag, 'seq'>
 
@@ -57,6 +69,15 @@ export class BosDb extends Dexie {
     // Allgemeiner Kalender (Übungen, Schulungen …)
     this.version(5).stores({
       termine: 'id, orgId, von',
+    })
+    // Einsatzleitung (Lagen, Teams, Objekte, Aufträge, Tagebuch, Foto-Metadaten)
+    this.version(6).stores({
+      lagen: 'id, orgId, status',
+      lage_teams: 'id, orgId, lageId, einsatzId',
+      lage_objekte: 'id, orgId, lageId',
+      auftraege: 'id, orgId, lageId, einsatzId',
+      lage_tagebuch: 'id, orgId, lageId, zeit',
+      lage_medien: 'id, orgId, lageId, objektId',
     })
     // Zentrale Änderungserfassung für die Outbox (src/sync/erfassung.ts)
     this.use(erfassungsMiddleware)

@@ -19,6 +19,9 @@ export type Aktion =
   | 'einsatz.eigene_bearbeiten' // selbst angelegt oder als Pilot eingetragen
   | 'einsatz.nachtrag'
   | 'einsatz.abgeschlossen_bearbeiten' // abgeschlossenen Einsatz ändern, nur mit Kommentar (Änderungsprotokoll)
+  | 'lage.anlegen' // Einsatzleitung: neue Lage
+  | 'lage.fuehren' // Lage führen (zusätzlich immer der Einsatzleiter der Lage, siehe features/einsatzleitung)
+  | 'lage.melden' // Teamstatus, Position, Auftragsstatus, Befunde, Fotos, Tagebuch
   | 'termin.verwalten' // Kalendertermine (Übungen, Schulungen …) anlegen/ändern/löschen
   | 'einsatz.endgueltig_loeschen' // auch abgeschlossene Einsätze löschen (Flugstunden/Akkuzyklen entfallen)
   | 'pilot.verwalten' // Piloten anlegen/bearbeiten/deaktivieren, Qualifikationen
@@ -45,6 +48,9 @@ const MATRIX: Record<Aktion, Rolle[]> = {
   'einsatz.nachtrag': ['admin', 'teamleiter', 'pilot'],
   'einsatz.endgueltig_loeschen': ['admin'],
   'einsatz.abgeschlossen_bearbeiten': ['admin'],
+  'lage.anlegen': ['admin', 'teamleiter'],
+  'lage.fuehren': ['admin', 'teamleiter'],
+  'lage.melden': ['admin', 'teamleiter', 'pilot'],
   'termin.verwalten': ['admin', 'teamleiter'],
   'pilot.verwalten': ['admin', 'teamleiter'],
   'pilot.eigene_stammdaten': ['admin', 'teamleiter', 'pilot'],
@@ -67,6 +73,7 @@ const MATRIX: Record<Aktion, Rolle[]> = {
 /** Module (Seiten) – Schlüssel der Freischaltungen, siehe src/lib/freigaben.ts */
 export type ModulKey =
   | 'modul.einsaetze'
+  | 'modul.einsatzleitung'
   | 'modul.flugbuch'
   | 'modul.piloten'
   | 'modul.geraete'
@@ -84,6 +91,9 @@ export const AKTION_MODUL: Record<Aktion, ModulKey> = {
   'einsatz.nachtrag': 'modul.einsaetze',
   'einsatz.abgeschlossen_bearbeiten': 'modul.einsaetze',
   'einsatz.endgueltig_loeschen': 'modul.einsaetze',
+  'lage.anlegen': 'modul.einsatzleitung',
+  'lage.fuehren': 'modul.einsatzleitung',
+  'lage.melden': 'modul.einsatzleitung',
   'termin.verwalten': 'modul.kalender',
   'reservierung.beantragen': 'modul.kalender',
   'reservierung.entscheiden': 'modul.kalender',

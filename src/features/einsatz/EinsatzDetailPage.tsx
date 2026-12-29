@@ -11,6 +11,7 @@ import { fmtDatumZeit } from '../../lib/format'
 import { useOrg } from '../../lib/useOrg'
 import { useDarf, useEinsatzRechte, useMitgliedschaft } from '../auth/kontext'
 import { mitgliedName } from '../auth/logik'
+import { EinsatzLageAbschnitt } from '../einsatzleitung/EinsatzLageAbschnitt'
 import { VORLAGEN } from '../../templates/checkliste_v9'
 import { AbschlussSchritt } from './components/Abschluss'
 import { AenderungBanner } from './components/AenderungBanner'
@@ -194,6 +195,7 @@ function Detail({ einsatz, ctx }: { einsatz: Einsatz; ctx: Ctx }) {
           <NurAnsichtHinweis className="mb-3" text="Keine Berechtigung – nur Ansicht. Diesen Einsatz können nur der Anleger, eingetragene Piloten, Sachbearbeiter Drohne oder Administratoren bearbeiten." />
         )}
         {adminModus && <AenderungBanner onBeenden={() => beendeAdminBearbeitung(einsatz.id)} />}
+        <EinsatzLageAbschnitt einsatz={einsatz} />
         <SchrittLeiste liste={liste} aktiv={aktiv} onWahl={geheZu} />
         <h2 className="mb-3 mt-4 text-xl font-bold text-dunkel">
           <span className="text-rot-700">{aktiv}.</span> {titel}

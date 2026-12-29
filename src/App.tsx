@@ -23,6 +23,9 @@ const GeraetDetailPage = lazySeite(() => import('./features/geraete/GeraetDetail
 const KalenderPage = lazySeite(() => import('./features/reservierungen/KalenderPage'), 'KalenderPage')
 // Modul C – Karte, Auswertung, Export
 const KartePage = lazySeite(() => import('./features/karte/KartePage'), 'KartePage')
+// Einsatzleitung
+const LagenListePage = lazySeite(() => import('./features/einsatzleitung/LagenListePage'), 'LagenListePage')
+const LagePage = lazySeite(() => import('./features/einsatzleitung/LagePage'), 'LagePage')
 // Modul F – Benutzerverwaltung (nur Cloud-Modus)
 const BenutzerPage = lazySeite(() => import('./features/benutzer/BenutzerPage'), 'BenutzerPage')
 const AuswertungPage = lazySeite(() => import('./features/auswertung/AuswertungPage'), 'AuswertungPage')
@@ -63,6 +66,10 @@ export default function App() {
               <Route path="reservierungen" element={<Navigate to="/kalender" replace />} />
               <Route element={<ModulGuard modul="modul.karte" />}>
                 <Route path="karte" element={<KartePage />} />
+              </Route>
+              <Route element={<ModulGuard modul="modul.einsatzleitung" />}>
+                <Route path="einsatzleitung" element={<LagenListePage />} />
+                <Route path="einsatzleitung/:lageId" element={<LagePage />} />
               </Route>
               <Route element={<ModulGuard modul="modul.auswertung" />}>
                 <Route path="auswertung" element={<AuswertungPage />} />

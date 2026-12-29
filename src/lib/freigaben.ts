@@ -25,6 +25,9 @@ const FUNKTIONEN: Record<Aktion, string> = {
   'einsatz.nachtrag': 'Nachtrag zu abgeschlossenem Einsatz',
   'einsatz.abgeschlossen_bearbeiten': 'Abgeschlossene Einsätze nachträglich bearbeiten',
   'einsatz.endgueltig_loeschen': 'Einsätze endgültig löschen',
+  'lage.anlegen': 'Lage anlegen',
+  'lage.fuehren': 'Lage führen (Objekte, Aufträge, beenden)',
+  'lage.melden': 'Melden (Status, Position, Befunde, Tagebuch)',
   'termin.verwalten': 'Termine verwalten (Übungen, Schulungen)',
   'reservierung.beantragen': 'Geräte reservieren',
   'reservierung.entscheiden': 'Reservierungen genehmigen/ablehnen',
@@ -46,6 +49,7 @@ const FUNKTIONEN: Record<Aktion, string> = {
 
 const MODULE: Omit<BaumModul, 'funktionen'>[] = [
   { key: 'modul.einsaetze', label: 'Einsätze', beschreibung: 'Einsatzliste, Einsatz anlegen und durchführen', pfad: '/einsaetze' },
+  { key: 'modul.einsatzleitung', label: 'Einsatzleitung', beschreibung: 'Gemeinsame Lage, Teams, Aufträge, Lagetagebuch', pfad: '/einsatzleitung' },
   { key: 'modul.flugbuch', label: 'Flugbuch', beschreibung: 'Flugbuch-Übersicht', pfad: '/flugbuch' },
   { key: 'modul.piloten', label: 'Piloten', beschreibung: 'Pilotenliste, Qualifikationen, Freigaben', pfad: '/piloten' },
   { key: 'modul.geraete', label: 'Geräte', beschreibung: 'Geräte, Wartung, Mängel, Verleih', pfad: '/geraete' },
