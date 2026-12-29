@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import type { Einsatz, Flug, LageTeamStatus } from '../../db/types'
+import type { Einsatz, Flug, LageTeamStatus, Pilot } from '../../db/types'
 import {
   auftraegeSortieren,
   effektiverStatus,
   geometriePruefen,
+  detailsPruefen,
   lageRechte,
+  leiterAusKandidat,
+  leiterKandidaten,
+  leiterAusGast,
+  zugaengeOhneProfil,
   loeschZeitpunkt,
+  punktEinfuegen,
+  punktEntfernen,
+  punktVerschieben,
   teamId,
   teamsZusammenfuehren,
   text,
@@ -52,10 +60,13 @@ describe('Rechte', () => {
     expect(r('pilot', 'u', ['lage.melden'])).toMatchObject({ melden: false })
     expect(r('admin', 'u', ['modul.einsatzleitung'])).toMatchObject({ fuehren: true })
   })
-  it('beendet: nichts, nur Admin reaktiviert', () => {
+  it('beendet: nur Admin reaktiviert, bearbeitet nach und löscht', () => {
     const b = { ...lage, status: 'beendet' as const }
-    expect(lageRechte(b, { rolle: 'admin' })).toEqual({ fuehren: false, melden: false, reaktivieren: true })
-    expect(lageRechte(b, { rolle: 'teamleiter' })).toEqual({ fuehren: false, melden: false, reaktivieren: false })
+    expect(lageRechte(b, { rolle: 'admin' })).toEqual({ fuehren: true, melden: true, reaktivieren: true, nachbearbeiten: true, loeschen: true })
+    const nichts = { fuehren: false, melden: false, reaktivieren: false, nachbearbeiten: false, loeschen: false }
+    expect(lageRechte(b, { rolle: 'teamleiter' })).toEqual(nichts)
+    expect(lageRechte(b, { rolle: 'leser', userId: 'el' })).toEqual(nichts)
+    expect(lageRechte(lage, { rolle: 'teamleiter' }).loeschen).toBe(false)
     expect(lageRechte(undefined, { rolle: 'admin' }).fuehren).toBe(false)
   })
 })
@@ -101,5 +112,66 @@ describe('Sonstiges', () => {
   it('Zielgröße', () => {
     expect(zielGroesse(4000, 3000)).toEqual({ breite: 2048, hoehe: 1536 })
     expect(zielGroesse(800, 600)).toEqual({ breite: 800, hoehe: 600 })
+  })
+})
+
+describe('Polygon bearbeiten', () => {
+  const p = [
+    { lat: 0, lng: 0 },
+    { lat: 0, lng: 2 },
+    { lat: 2, lng: 2 },
+  ]
+  it('Punkt in der Kantenmitte einfügen, auch auf der schließenden Kante', () => {
+    expect(punktEinfuegen(p, 0)).toEqual([p[0], { lat: 0, lng: 1 }, p[1], p[2]])
+    expect(punktEinfuegen(p, 2)).toEqual([...p, { lat: 1, lng: 1 }])
+    expect(punktEinfuegen(p, 3)).toEqual(p)
+    expect(punktEinfuegen(Array(200).fill(p[0]), 0)).toHaveLength(200)
+  })
+  it('entfernen lässt mindestens 3 Punkte, verschieben ändert nur einen', () => {
+    expect(punktEntfernen(p, 0)).toEqual(p)
+    expect(punktEntfernen(punktEinfuegen(p, 0), 1)).toEqual(p)
+    expect(punktVerschieben(p, 1, { lat: 5, lng: 6 })).toEqual([p[0], { lat: 5, lng: 6 }, p[2]])
+    expect(p[1]).toEqual({ lat: 0, lng: 2 })
+  })
+})
+
+describe('Einsatzleiter aus Piloten', () => {
+  const pilot = (id: string, vorname: string, nachname: string, dienstgrad?: string, aktiv = true) =>
+    ({ id, vorname, nachname, dienstgrad, aktiv }) as Pilot
+  const piloten = [pilot('b', 'Erika', 'Muster', 'HBM'), pilot('a', 'Max', 'Huber'), pilot('c', 'Alt', 'Weg', 'FM', false)]
+  it('„Dienstgrad Vorname Nachname“, nur aktive, mit verknüpftem Zugang', () => {
+    expect(leiterKandidaten(piloten, new Map([['b', 'u1']]))).toEqual([
+      { pilotId: 'a', name: 'Max Huber', userId: undefined },
+      { pilotId: 'b', name: 'HBM Erika Muster', userId: 'u1' },
+    ])
+  })
+  it('Zugänge ohne Pilotprofil bleiben wählbar und bekommen userId (extern)', () => {
+    const kandidaten = leiterKandidaten(piloten, new Map([['b', 'u1']]))
+    const gaeste = zugaengeOhneProfil(
+      [
+        { user_id: 'u1', pilot_id: 'b', anzeigename: 'erika' },
+        { user_id: 'u2', pilot_id: null, anzeigename: ' Gast Feuerwehr ' },
+        { user_id: 'u3', pilot_id: null, anzeigename: null, email: 'bezirk@example.org' },
+        { user_id: 'u4', pilot_id: 'c', anzeigename: 'Inaktiv' },
+      ],
+      kandidaten,
+    )
+    expect(gaeste.map((g) => g.name)).toEqual(['bezirk', 'Gast Feuerwehr', 'Inaktiv'])
+    expect(leiterAusGast(gaeste[1])).toEqual({ userId: 'u2', name: 'Gast Feuerwehr', extern: true })
+  })
+  it('unbekannte Zugänge: Konto desselben Piloten bleibt erhalten', () => {
+    const [k] = leiterKandidaten(piloten, null)
+    expect(leiterAusKandidat(k, { pilotId: 'a', userId: 'u9', name: 'x' }).userId).toBe('u9')
+    expect(leiterAusKandidat(k, { pilotId: 'b', userId: 'u9', name: 'x' }).userId).toBeUndefined()
+  })
+})
+
+describe('Einsatzdetails', () => {
+  it('leer → undefined, Grenzen und Einsatzart', () => {
+    expect(detailsPruefen({ kontakt: '  ', einsatzart: '' })).toBeUndefined()
+    expect(detailsPruefen({ einsatzart: 'Brand', kontakt: ' TMO ' })).toEqual({ einsatzart: 'Brand', kontakt: 'TMO' })
+    expect(() => detailsPruefen({ einsatzart: 'Party' })).toThrow('Einsatzart')
+    expect(() => detailsPruefen({ beschreibung: 'x'.repeat(2001) })).toThrow('zu lang')
+    expect(() => detailsPruefen({ alarmZeit: 'gestern' })).toThrow()
   })
 })

@@ -1,12 +1,12 @@
-import { ClipboardCopy, Download, Trash2 } from 'lucide-react'
+import { ClipboardCopy, Download, Move, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Badge, Button, Modal } from '../../components/ui'
-import type { Auftrag, LageObjekt } from '../../db/types'
-import { objektLoeschen, useAkteur } from './data'
+import { Badge, Button, Modal, Segmented, TextArea, TextInput } from '../../components/ui'
+import type { Auftrag, LageObjekt, LageObjektArt } from '../../db/types'
+import { objektLoeschen, objektSpeichern, useAkteur } from './data'
 import { fmtDms, fmtGrad, kmlDateiname, kmlErzeugen, kopierText, punkteVon } from './export'
 import { Fehler } from './Fehler'
-import { AUFTRAG_ART_LABEL, AUFTRAG_STATUS_LABEL, OBJEKT_ART_LABEL, type LageTeam } from './logik'
-import { AUFTRAG_STATUS_FARBE, useAktion } from './ui'
+import { AUFTRAG_ART_LABEL, AUFTRAG_STATUS_LABEL, MAX_NAME, MAX_NOTIZ, OBJEKT_ART_LABEL, type LageTeam } from './logik'
+import { AUFTRAG_STATUS_FARBE, GEBIET_FARBE, useAktion } from './ui'
 
 function herunterladen(dateiname: string, inhalt: string) {
   const url = URL.createObjectURL(new Blob([inhalt], { type: 'application/vnd.google-earth.kml+xml' }))
@@ -23,17 +23,26 @@ export function GebietDialog({
   auftraege,
   teams,
   darfLoeschen,
+  darfBearbeiten,
+  alleArten,
+  onForm,
   onClose,
 }: {
   objekt: LageObjekt
   auftraege: Auftrag[]
   teams: LageTeam[]
   darfLoeschen: boolean
+  darfBearbeiten: boolean
+  /** false: Befund-Ersteller ohne Führungsrecht darf die Art nicht ändern */
+  alleArten: boolean
+  /** Position/Form auf der Karte ändern */
+  onForm: () => void
   onClose: () => void
 }) {
   const wer = useAkteur()
   const [kopiert, setKopiert] = useState<'ja' | 'fehler'>()
   const [loeschen, setLoeschen] = useState(false)
+  const [bearbeiten, setBearbeiten] = useState(false)
   const { fehler, laeuft, ausfuehren } = useAktion()
   const punkte = punkteVon(objekt.geometrie)
   const zugewiesen = auftraege.filter((a) => a.gebietId === objekt.id)
@@ -48,6 +57,8 @@ export function GebietDialog({
     }
   }
 
+  if (bearbeiten && darfBearbeiten) return <ObjektBearbeiten objekt={objekt} alleArten={alleArten} onFertig={() => setBearbeiten(false)} />
+
   return (
     <Modal open onClose={onClose} title={<span className="break-words">{objekt.name}</span>}>
       <div className="flex flex-col gap-3">
@@ -56,6 +67,16 @@ export function GebietDialog({
           <span>{objekt.geometrie.typ === 'polygon' ? `${punkte.length} Eckpunkte` : 'Punkt'}</span>
         </div>
         {objekt.notiz && <p className="whitespace-pre-wrap break-words text-sm">{objekt.notiz}</p>}
+        {darfBearbeiten && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" icon={<Pencil size={18} />} onClick={() => setBearbeiten(true)}>
+              Bearbeiten
+            </Button>
+            <Button variant="secondary" icon={<Move size={18} />} onClick={onForm}>
+              {objekt.geometrie.typ === 'polygon' ? 'Form ändern' : 'Position ändern'}
+            </Button>
+          </div>
+        )}
         {zugewiesen.length > 0 ? (
           <ul className="flex flex-col gap-1 text-sm">
             {zugewiesen.map((a) => (
@@ -129,6 +150,59 @@ export function GebietDialog({
               Von der Karte entfernen
             </Button>
           ))}
+        <Fehler text={fehler} />
+      </div>
+    </Modal>
+  )
+}
+
+/** Name, Art, Notiz und (bei Gebieten) Farbe ändern */
+function ObjektBearbeiten({ objekt, alleArten, onFertig }: { objekt: LageObjekt; alleArten: boolean; onFertig: () => void }) {
+  const wer = useAkteur()
+  const polygon = objekt.geometrie.typ === 'polygon'
+  const arten: LageObjektArt[] = !alleArten ? [objekt.art] : polygon ? ['suchgebiet', 'sperrzone'] : ['poi', 'gefahr', 'startpunkt', 'befund']
+  const [art, setArt] = useState(objekt.art)
+  const [name, setName] = useState(objekt.name)
+  const [notiz, setNotiz] = useState(objekt.notiz ?? '')
+  const [farbe, setFarbe] = useState(objekt.farbe)
+  const { fehler, laeuft, ausfuehren } = useAktion()
+  const speichern = async () => {
+    const ok = await ausfuehren(() =>
+      objektSpeichern({ id: objekt.id, lageId: objekt.lageId, art, name, notiz, farbe, geometrie: objekt.geometrie }, wer),
+    )
+    if (ok) onFertig()
+  }
+  return (
+    <Modal
+      open
+      onClose={onFertig}
+      title={polygon ? 'Gebiet bearbeiten' : 'Markierung bearbeiten'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onFertig}>
+            Abbrechen
+          </Button>
+          <Button disabled={laeuft || !name.trim()} onClick={() => void speichern()}>
+            Speichern
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Segmented label="Art" value={art} onChange={setArt} options={arten.map((a) => ({ value: a, label: OBJEKT_ART_LABEL[a] }))} />
+        <TextInput label="Name" value={name} maxLength={MAX_NAME} onChange={(e) => setName(e.target.value)} />
+        <TextArea label="Notiz (optional)" value={notiz} maxLength={MAX_NOTIZ} onChange={(e) => setNotiz(e.target.value)} />
+        {polygon && (
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col">
+              <span className="label">Farbe</span>
+              <input type="color" className="h-11 w-20 rounded-md border border-linie" value={farbe ?? GEBIET_FARBE[art] ?? '#1d5fa8'} onChange={(e) => setFarbe(e.target.value)} />
+            </label>
+            <Button variant="ghost" disabled={!farbe} onClick={() => setFarbe(undefined)}>
+              Standardfarbe
+            </Button>
+          </div>
+        )}
         <Fehler text={fehler} />
       </div>
     </Modal>

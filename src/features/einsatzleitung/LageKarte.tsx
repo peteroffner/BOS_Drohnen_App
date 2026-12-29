@@ -5,13 +5,21 @@
 import L from 'leaflet'
 import { useEffect, useMemo, useRef } from 'react'
 import { CircleMarker, MapContainer, Marker, Polygon, Polyline, Tooltip, useMap, useMapEvents } from 'react-leaflet'
-import type { GeoPunkt, LageObjekt, LageObjektArt, TeamStatus } from '../../db/types'
+import type { GeoPunkt, LageGeometrie, LageObjekt, LageObjektArt, TeamStatus } from '../../db/types'
 import { OESTERREICH_MITTE, OESTERREICH_ZOOM } from '../karte/geo'
 import { GroesseBeobachten, OsmKacheln } from '../karte/KartenLayer'
-import { farbePruefen, punktGueltig, TEAM_STATUS_LABEL, type LageTeam } from './logik'
+import { farbePruefen, kantenMitte, MAX_POLYGON_PUNKTE, punktEinfuegen, punktGueltig, punktVerschieben, TEAM_STATUS_LABEL, type LageTeam } from './logik'
 import { GEBIET_FARBE, TEAM_STATUS_FARBE } from './ui'
 
-export type KartenModus = 'ansicht' | 'gebiet' | 'punkt'
+export type KartenModus = 'ansicht' | 'gebiet' | 'punkt' | 'form'
+
+/** Arbeitskopie beim Ändern von Position bzw. Form */
+export interface FormBearbeitung {
+  objekt: LageObjekt
+  geometrie: LageGeometrie
+  /** ausgewählter Eckpunkt */
+  auswahl?: number
+}
 
 const svg = (inhalt: string) =>
   `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inhalt}</svg>`
@@ -39,6 +47,18 @@ const TEAM_ICON = Object.fromEntries(
 ) as Record<TeamStatus, L.DivIcon>
 
 const paar = (p: GeoPunkt): [number, number] => [p.lat, p.lng]
+
+/** Ziehgriff: große Tippfläche, kleiner sichtbarer Kreis (nur feste Zeichenketten) */
+const griff = (flaeche: number, punkt: number, farbe: string, rand: string, zeichen = '') =>
+  L.divIcon({
+    className: '',
+    iconSize: [flaeche, flaeche],
+    iconAnchor: [flaeche / 2, flaeche / 2],
+    html: `<div style="width:${flaeche}px;height:${flaeche}px;display:flex;align-items:center;justify-content:center"><div style="width:${punkt}px;height:${punkt}px;box-sizing:border-box;border-radius:50%;background:${farbe};border:3px solid ${rand};box-shadow:0 1px 4px rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;font:bold 13px/1 sans-serif;color:${rand}">${zeichen}</div></div>`,
+  })
+const ECKE = griff(44, 22, '#fff', '#101010')
+const ECKE_GEWAEHLT = griff(44, 28, '#a81010', '#fff')
+const MITTE = griff(36, 18, 'rgba(255,255,255,.85)', '#1d5fa8', '+')
 
 /** Nur darstellbare Geometrien (Daten kommen aus dem Sync) */
 function darstellbar(o: LageObjekt): boolean {
@@ -72,6 +92,85 @@ function Klicks({ aktiv, onKlick }: { aktiv: boolean; onKlick: (p: GeoPunkt) => 
   return null
 }
 
+/** Beim Öffnen der Bearbeitung einmal auf das Objekt zoomen (Platz für die Leiste oben) */
+function ZumObjekt({ geometrie }: { geometrie: LageGeometrie }) {
+  const map = useMap()
+  const stand = useRef(geometrie)
+  useEffect(() => {
+    stand.current = geometrie
+  }, [geometrie])
+  useEffect(() => {
+    // kurz warten: am Handy ändert die Karte beim Umschalten ihre Höhe
+    const zeigen = (oben: number) =>
+      window.setTimeout(() => {
+        if (!map.getContainer().isConnected) return
+        map.invalidateSize()
+        const g = stand.current
+        const rand = { paddingTopLeft: L.point(30, oben), paddingBottomRight: L.point(30, 30), animate: false }
+        // Punkte: Zoom behalten und nur ins Bild schieben
+        if (g.typ === 'punkt') map.panInside(paar(g), rand)
+        else map.fitBounds(L.latLngBounds(g.punkte.map(paar)), { ...rand, maxZoom: 18 })
+      }, 150)
+    const t = zeigen(190)
+    return () => {
+      window.clearTimeout(t)
+      // nach dem Schließen das Objekt wieder ganz zeigen
+      zeigen(30)
+    }
+  }, [map])
+  return null
+}
+
+function Bearbeitung({ form, onForm }: { form: FormBearbeitung; onForm: (teil: Partial<FormBearbeitung>) => void }) {
+  const g = form.geometrie
+  const lage = (e: L.LeafletEvent): GeoPunkt => {
+    const p = (e.target as L.Marker).getLatLng().wrap()
+    return { lat: p.lat, lng: p.lng }
+  }
+  if (g.typ === 'punkt') {
+    const ziehen = (e: L.LeafletEvent) => onForm({ geometrie: { typ: 'punkt', ...lage(e) } })
+    return (
+      <Marker position={paar(g)} icon={PUNKT_ICON[form.objekt.art] ?? PUNKT_ICON.poi} draggable autoPan zIndexOffset={2000} eventHandlers={{ drag: ziehen, dragend: ziehen }}>
+        <Tooltip direction="top" offset={[0, -18]}>
+          {form.objekt.name}
+        </Tooltip>
+      </Marker>
+    )
+  }
+  const farbe = objektFarbe(form.objekt)
+  return (
+    <>
+      <Polygon positions={g.punkte.map(paar)} interactive={false} pathOptions={{ color: farbe, fillColor: farbe, weight: 3, fillOpacity: 0.15, dashArray: '6 6' }} />
+      {g.punkte.length < MAX_POLYGON_PUNKTE &&
+        g.punkte.map((_, i) => (
+          <Marker
+            key={`m${i}`}
+            position={paar(kantenMitte(g.punkte, i))}
+            icon={MITTE}
+            zIndexOffset={1500}
+            title={`Punkt nach Ecke ${i + 1} einfügen`}
+            eventHandlers={{ click: () => onForm({ geometrie: { typ: 'polygon', punkte: punktEinfuegen(g.punkte, i) }, auswahl: i + 1 }) }}
+          />
+        ))}
+      {g.punkte.map((p, i) => {
+        const ziehen = (e: L.LeafletEvent) => onForm({ geometrie: { typ: 'polygon', punkte: punktVerschieben(g.punkte, i, lage(e)) } })
+        return (
+          <Marker
+            key={`e${i}`}
+            position={paar(p)}
+            icon={form.auswahl === i ? ECKE_GEWAEHLT : ECKE}
+            draggable
+            autoPan
+            zIndexOffset={2000}
+            title={`Eckpunkt ${i + 1}`}
+            eventHandlers={{ click: () => onForm({ auswahl: i }), drag: ziehen, dragend: ziehen }}
+          />
+        )
+      })}
+    </>
+  )
+}
+
 /** Einmal auf den Lagemittelpunkt bzw. den Inhalt zoomen, sobald vorhanden */
 function Ausschnitt({ mitte, punkte }: { mitte?: GeoPunkt; punkte: GeoPunkt[] }) {
   const map = useMap()
@@ -95,6 +194,8 @@ export function LageKarte({
   modus,
   entwurf,
   eigene,
+  form,
+  onForm,
   onPunkt,
   onObjekt,
 }: {
@@ -105,10 +206,14 @@ export function LageKarte({
   /** Eckpunkte des Gebiets, das gerade gezeichnet wird */
   entwurf: GeoPunkt[]
   eigene?: GeoPunkt
+  /** im Modus 'form' */
+  form?: FormBearbeitung
+  onForm: (teil: Partial<FormBearbeitung>) => void
   onPunkt: (p: GeoPunkt) => void
   onObjekt: (o: LageObjekt) => void
 }) {
   const sichtbar = useMemo(() => objekte.filter(darstellbar), [objekte])
+  const formAktiv = modus === 'form' ? form : undefined
   const teamsMitPosition = teams.filter((t) => t.status !== 'abgemeldet' && punktGueltig(t.position))
   const alle = useMemo(
     () => [
@@ -122,9 +227,10 @@ export function LageKarte({
     <MapContainer center={OESTERREICH_MITTE} zoom={OESTERREICH_ZOOM} scrollWheelZoom className="h-full w-full">
       <OsmKacheln />
       <GroesseBeobachten />
-      <Klicks aktiv={bearbeiten} onKlick={onPunkt} />
+      <Klicks aktiv={modus === 'gebiet' || modus === 'punkt'} onKlick={onPunkt} />
       <Ausschnitt mitte={mitte} punkte={alle} />
       {sichtbar.map((o) => {
+        if (o.id === formAktiv?.objekt.id) return null
         const g = o.geometrie
         // im Zeichenmodus nicht anklickbar, damit Tippen Punkte setzt (Neuaufbau über key)
         const key = `${o.id}-${bearbeiten}`
@@ -167,6 +273,12 @@ export function LageKarte({
         </Marker>
       ))}
       {eigene && <CircleMarker center={paar(eigene)} radius={6} interactive={false} pathOptions={{ color: '#fff', weight: 3, fillColor: '#1f7a3a', fillOpacity: 1 }} />}
+      {formAktiv && (
+        <>
+          <ZumObjekt key={formAktiv.objekt.id} geometrie={formAktiv.geometrie} />
+          <Bearbeitung form={formAktiv} onForm={onForm} />
+        </>
+      )}
       {modus === 'gebiet' && entwurf.length > 0 && (
         <>
           {entwurf.length >= 3 ? (

@@ -1,12 +1,14 @@
 import { PencilRuler } from 'lucide-react'
 import { Button, cx, Modal, Segmented, TextArea } from '../../components/ui'
 import type { AuftragArt, AuftragPrioritaet, LageObjekt } from '../../db/types'
-import { auftragErteilen, useAkteur } from './data'
+import { auftragAendern, auftragErteilen, useAkteur } from './data'
 import { Fehler } from './Fehler'
 import { AUFTRAG_ART_LABEL, MAX_TEXT, OBJEKT_ART_LABEL, PRIORITAET_LABEL, TEAM_STATUS_LABEL, type LageTeam } from './logik'
 import { useAktion } from './ui'
 
 export interface AuftragEntwurf {
+  /** gesetzt = vorhandenen Auftrag ändern */
+  id?: string
   einsatzId: string
   gebietId: string
   art: AuftragArt
@@ -39,6 +41,7 @@ export function AuftragDialog({
   onChange,
   teams,
   gebiete,
+  nachbearbeiten,
   onZeichnen,
   onClose,
 }: {
@@ -47,23 +50,21 @@ export function AuftragDialog({
   onChange: (e: AuftragEntwurf) => void
   teams: LageTeam[]
   gebiete: LageObjekt[]
+  /** beendete Lage: auch abgemeldete Teams wählbar */
+  nachbearbeiten?: boolean
   onZeichnen: () => void
   onClose: () => void
 }) {
   const wer = useAkteur()
   const { fehler, laeuft, ausfuehren } = useAktion()
-  const angemeldet = teams.filter((t) => t.status !== 'abgemeldet')
-  const teamDa = angemeldet.some((t) => t.einsatzId === entwurf.einsatzId)
+  const angemeldet = nachbearbeiten || entwurf.id ? teams : teams.filter((t) => t.status !== 'abgemeldet')
+  const teamDa = angemeldet.some((t) => t.einsatzId === entwurf.einsatzId) || (!!entwurf.id && !entwurf.einsatzId)
+  const titel = entwurf.id ? 'Auftrag bearbeiten' : 'Auftrag erteilen'
   const setze = (teil: Partial<AuftragEntwurf>) => onChange({ ...entwurf, ...teil })
 
   const erteilen = async () => {
-    const ok = await ausfuehren(() =>
-      auftragErteilen(
-        lageId,
-        { einsatzId: entwurf.einsatzId, art: entwurf.art, gebietId: entwurf.gebietId || undefined, prioritaet: entwurf.prioritaet, hinweise: entwurf.hinweise },
-        wer,
-      ),
-    )
+    const eingabe = { einsatzId: entwurf.einsatzId, art: entwurf.art, gebietId: entwurf.gebietId || undefined, prioritaet: entwurf.prioritaet, hinweise: entwurf.hinweise }
+    const ok = await ausfuehren(() => (entwurf.id ? auftragAendern(entwurf.id, eingabe, wer) : auftragErteilen(lageId, eingabe, wer)))
     if (ok) onClose()
   }
 
@@ -71,14 +72,14 @@ export function AuftragDialog({
     <Modal
       open
       onClose={onClose}
-      title="Auftrag erteilen"
+      title={titel}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Abbrechen
           </Button>
           <Button disabled={laeuft || !teamDa} onClick={() => void erteilen()}>
-            Auftrag erteilen
+            {entwurf.id ? 'Speichern' : titel}
           </Button>
         </>
       }

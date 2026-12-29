@@ -10,7 +10,7 @@ import { useEinsaetze } from '../einsatz/data'
 import { einsatzZuordnen, lageAnlegen, useAkteur, useLagen } from './data'
 import { Fehler } from './Fehler'
 import { LeiterFeld, useKandidaten } from './LeiterFeld'
-import { MAX_NAME, MAX_TEAMNAME, punktGueltig } from './logik'
+import { leiterAusKandidat, MAX_NAME, MAX_TEAMNAME, punktGueltig } from './logik'
 import { fehlerText, useAktion } from './ui'
 
 const einsatzTitel = (e: Einsatz) => `${e.fluggebiet || e.grund || 'Einsatz'} (${fmtDatumZeit(e.datum)})`
@@ -94,10 +94,11 @@ function NeueLage({ orgId, onClose }: { orgId: string; onClose: () => void }) {
     if (!e) return
     setTeamName(e.teamName ?? '')
     if (!ort) setOrt((e.gemeinde || e.fluggebiet || '').slice(0, MAX_NAME))
-    const leiterName = e.rollen?.teamleiter?.name?.trim()
+    const rolle = e.rollen?.teamleiter
+    const leiterName = rolle?.name?.trim()
     if (leiterName) {
-      const k = kandidaten.find((x) => x.name === leiterName)
-      setLeiter(k ? { userId: k.userId, name: k.name } : { name: leiterName })
+      const k = kandidaten.liste.find((x) => (rolle?.pilotId ? x.pilotId === rolle.pilotId : x.name === leiterName))
+      setLeiter(k ? leiterAusKandidat(k) : { name: leiterName })
     }
   }
 

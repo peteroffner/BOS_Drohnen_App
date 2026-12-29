@@ -15,6 +15,7 @@ import type {
   Einsatzleiter,
   GeoPunkt,
   Lage,
+  LageDetails,
   LageGeometrie,
   LageMedium,
   LageObjekt,
@@ -42,6 +43,7 @@ import {
   PRIORITAET_LABEL,
   TEAM_STATUS_LABEL,
   auftraegeSortieren,
+  detailsPruefen,
   farbePruefen,
   geometriePruefen,
   lageRechte,
@@ -52,6 +54,7 @@ import {
   text,
   type LageRechte,
   type LageTeam,
+  type MitgliedZugang,
 } from './logik'
 
 export const FOTOS_VERFUEGBAR = CLOUD
@@ -138,21 +141,18 @@ export function useLageMedien(lageId: string | undefined): LageMedium[] | undefi
   }, [lageId])
 }
 
-export interface Kandidat {
-  userId: string
-  name: string
-  rolle: Rolle
+/**
+ * Zugänge der Organisation (mit `pilot_id`, falls verknüpft). `null`: unbekannt (lokaler Modus,
+ * offline) – dann darf nicht „ohne App-Zugang“ angezeigt werden.
+ */
+export async function orgZugaenge(): Promise<MitgliedZugang[] | null> {
+  if (!supabase) return null
+  const { data, error } = await supabase.from('mitglieder').select('user_id, pilot_id, anzeigename, email')
+  return error ? null : (data as MitgliedZugang[])
 }
 
-/** Konten der eigenen Organisation als Einsatzleiter (nur online; lokal leer → Freitext). */
-export async function einsatzleiterKandidaten(): Promise<Kandidat[]> {
-  if (!supabase) return []
-  const { data, error } = await supabase.from('mitglieder').select('user_id, rolle, anzeigename, email')
-  if (error) throw new LageFehler('Mitglieder konnten nicht geladen werden.')
-  return (data as { user_id: string; rolle: Rolle; anzeigename: string | null; email: string | null }[])
-    .map((m) => ({ userId: m.user_id, rolle: m.rolle, name: mitgliedName(m) }))
-    .sort((a, b) => a.name.localeCompare(b.name, 'de-AT'))
-}
+/** Pilot → Konto */
+export const pilotKonten = (zugaenge: readonly MitgliedZugang[]) => new Map(zugaenge.filter((m) => m.pilot_id).map((m) => [m.pilot_id!, m.user_id]))
 
 // ------------------------------------------------------------------ Hilfen
 
@@ -168,7 +168,19 @@ async function aktiveLage(lageId: string): Promise<Lage> {
   return l
 }
 
+/** Aktive Lage – oder beendete zur Nachbearbeitung (Administrator bzw. lokaler Modus) */
+async function schreibbareLage(lageId: string, wer: Akteur): Promise<Lage> {
+  const l = await lageLaden(lageId)
+  if (l.status !== 'aktiv' && wer.rolle !== null && wer.rolle !== 'admin') throw new LageFehler('Die Lage ist beendet.')
+  return l
+}
+
 async function protokollieren(lage: Lage, wer: Akteur, art: TagebuchArt, inhalt: string): Promise<LageTagebuch> {
+  // Beendete Lage: jede Änderung wird als Nachbearbeitung vermerkt (der Server erlaubt nur system/eintrag)
+  if (lage.status !== 'aktiv' && art !== 'eintrag') {
+    inhalt = `Nachbearbeitung durch ${wer.name}: ${inhalt}`
+    art = 'system'
+  }
   const e: LageTagebuch = {
     id: neueId(),
     orgId: lage.orgId,
@@ -184,7 +196,22 @@ async function protokollieren(lage: Lage, wer: Akteur, art: TagebuchArt, inhalt:
 }
 
 function einsatzleiterPruefen(l: Einsatzleiter): Einsatzleiter {
-  return { userId: l.userId || undefined, name: text(l.name, 'Name des Einsatzleiters', MAX_NAME, true), extern: l.extern || undefined }
+  return {
+    userId: l.userId || undefined,
+    pilotId: l.pilotId || undefined,
+    name: text(l.name, 'Name des Einsatzleiters', MAX_NAME, true),
+    extern: l.extern || undefined,
+  }
+}
+
+/**
+ * Zugang zum gewählten Piloten nachtragen, falls er beim Auswählen noch nicht bekannt war
+ * (Abfrage lief noch bzw. war offline) – sonst bekäme die Person keine Rechte.
+ */
+async function zugangErgaenzen(l: Einsatzleiter, wer: Akteur): Promise<Einsatzleiter> {
+  if (!l.pilotId || l.userId) return l
+  const userId = l.pilotId === wer.pilotId ? wer.userId : pilotKonten((await orgZugaenge()) ?? []).get(l.pilotId)
+  return userId ? { ...l, userId } : l
 }
 
 const leiterText = (l: Einsatzleiter) => `${l.name}${l.extern ? ' (extern)' : ''}`
@@ -206,6 +233,7 @@ export interface LageEingabe {
 }
 
 export async function lageAnlegen(orgId: string, eingabe: LageEingabe, wer: Akteur): Promise<Lage> {
+  const leiter = await zugangErgaenzen(einsatzleiterPruefen(eingabe.einsatzleiter), wer)
   const lage: Lage = {
     id: neueId(),
     orgId,
@@ -213,7 +241,7 @@ export async function lageAnlegen(orgId: string, eingabe: LageEingabe, wer: Akte
     ort: text(eingabe.ort, 'Ort', MAX_NAME),
     status: 'aktiv',
     beginn: eingabe.beginn ?? jetzt(),
-    einsatzleiter: einsatzleiterPruefen(eingabe.einsatzleiter),
+    einsatzleiter: leiter,
     mittelpunkt: eingabe.mittelpunkt && punktPruefen(eingabe.mittelpunkt),
     notiz: text(eingabe.notiz, 'Notiz', MAX_NOTIZ),
   }
@@ -224,14 +252,70 @@ export async function lageAnlegen(orgId: string, eingabe: LageEingabe, wer: Akte
   return lage
 }
 
-export async function lageBearbeiten(lageId: string, aenderung: Partial<Pick<LageEingabe, 'name' | 'ort' | 'mittelpunkt' | 'notiz'>>): Promise<void> {
-  const l = await aktiveLage(lageId)
-  const neu: Lage = { ...l }
-  if ('name' in aenderung) neu.name = text(aenderung.name, 'Name', MAX_NAME, true)
-  if ('ort' in aenderung) neu.ort = text(aenderung.ort, 'Ort', MAX_NAME)
-  if ('notiz' in aenderung) neu.notiz = text(aenderung.notiz, 'Notiz', MAX_NOTIZ)
-  if ('mittelpunkt' in aenderung) neu.mittelpunkt = aenderung.mittelpunkt && punktPruefen(aenderung.mittelpunkt)
-  await db.lagen.put(neu)
+export interface LageAenderung extends Partial<Pick<LageEingabe, 'name' | 'ort' | 'mittelpunkt' | 'notiz'>> {
+  details?: LageDetails
+  beginn?: string
+  ende?: string
+}
+
+/** Vergleichstext unabhängig von der Schlüsselreihenfolge (jsonb sortiert um) */
+const sortiert = (o: object | undefined) => (o ? JSON.stringify(o, Object.keys(o).sort()) : undefined)
+
+export async function lageBearbeiten(lageId: string, aenderung: LageAenderung, wer: Akteur): Promise<void> {
+  await db.transaction('rw', db.lagen, db.lage_tagebuch, async () => {
+    const l = await schreibbareLage(lageId, wer)
+    const neu: Lage = { ...l }
+    if ('name' in aenderung) neu.name = text(aenderung.name, 'Name', MAX_NAME, true)
+    if ('ort' in aenderung) neu.ort = text(aenderung.ort, 'Ort', MAX_NAME)
+    if ('notiz' in aenderung) neu.notiz = text(aenderung.notiz, 'Notiz', MAX_NOTIZ)
+    if ('mittelpunkt' in aenderung) neu.mittelpunkt = aenderung.mittelpunkt && punktPruefen(aenderung.mittelpunkt)
+    if ('details' in aenderung) neu.details = detailsPruefen(aenderung.details)
+    if (aenderung.beginn) neu.beginn = aenderung.beginn
+    if (aenderung.ende && l.status !== 'aktiv') neu.ende = aenderung.ende
+    // nur bei geänderten Zeiten prüfen (abweichende Geräteuhren sollen andere Änderungen nicht blockieren)
+    if (neu.beginn !== l.beginn || neu.ende !== l.ende) {
+      if (neu.ende && neu.ende < neu.beginn) throw new LageFehler('Das Ende liegt vor dem Beginn.')
+      if (neu.ende && Date.parse(neu.ende) > Date.now()) throw new LageFehler('Das Ende liegt in der Zukunft.')
+    }
+    const felder = (
+      [
+        ['Name', l.name, neu.name],
+        ['Ort', l.ort, neu.ort],
+        ['Notiz', l.notiz, neu.notiz],
+        ['Mittelpunkt', JSON.stringify(l.mittelpunkt), JSON.stringify(neu.mittelpunkt)],
+        ['Einsatzdetails', sortiert(l.details), sortiert(neu.details)],
+        ['Beginn', l.beginn, neu.beginn],
+        ['Ende', l.ende, neu.ende],
+      ] as const
+    )
+      .filter(([, alt, jetztWert]) => alt !== jetztWert)
+      .map(([feld]) => feld)
+    if (felder.length === 0) return
+    await db.lagen.put(neu)
+    await protokollieren(neu, wer, 'system', `Lage bearbeitet: ${felder.join(', ')}`)
+  })
+}
+
+/**
+ * Nur Administrator (Server: deleted=true). Einsätze bleiben unverändert. Foto-Dateien werden
+ * sofort gelöscht, soweit möglich – den Rest räumt `lage-aufraeumen` ab.
+ */
+export async function lageLoeschen(lageId: string, wer: Akteur): Promise<void> {
+  if (wer.rolle !== null && wer.rolle !== 'admin') throw new LageFehler('Lagen kann nur ein Administrator löschen.')
+  const medien = await db.lage_medien.where('lageId').equals(lageId).toArray()
+  if (supabase && medien.length) {
+    try {
+      await supabase.storage.from(BUCKET).remove(medien.map((m) => m.pfad))
+    } catch {
+      // offline o. Ä.: die Funktion lage-aufraeumen löscht die Dateien gelöschter Fotos
+    }
+  }
+  await db.transaction('rw', db.lagen, db.lage_medien, db.lage_tagebuch, async () => {
+    const l = await lageLaden(lageId)
+    await protokollieren(l, wer, 'system', `Lage „${l.name}“ gelöscht`)
+    await db.lage_medien.bulkDelete(medien.map((m) => m.id))
+    await db.lagen.delete(lageId)
+  })
 }
 
 const LAGE_SYNC_TABELLEN = new Set(['lagen', 'lage_teams', 'lage_objekte', 'auftraege', 'lage_tagebuch', 'lage_medien'])
@@ -254,15 +338,15 @@ async function lageAenderungenSenden(): Promise<void> {
  * sonst lehnt der Server diese Änderungen ab. Dafür ist eine Verbindung nötig.
  */
 export async function einsatzleiterSetzen(lageId: string, leiter: Einsatzleiter, wer: Akteur): Promise<void> {
-  const einsatzleiter = einsatzleiterPruefen(leiter)
+  const einsatzleiter = await zugangErgaenzen(einsatzleiterPruefen(leiter), wer)
   const verliertRechte = wer.rolle !== null && wer.rolle !== 'admin' && wer.rolle !== 'teamleiter' && einsatzleiter.userId !== wer.userId
-  await aktiveLage(lageId)
+  await schreibbareLage(lageId, wer)
   if (verliertRechte) await lageAenderungenSenden()
   await db.transaction('rw', db.lagen, db.lage_tagebuch, async () => {
-    await protokollieren(await aktiveLage(lageId), wer, 'system', `Einsatzleitung übergeben an ${leiterText(einsatzleiter)}`)
+    await protokollieren(await schreibbareLage(lageId, wer), wer, 'system', `Einsatzleitung übergeben an ${leiterText(einsatzleiter)}`)
   })
   if (verliertRechte) await lageAenderungenSenden()
-  await db.lagen.put({ ...(await aktiveLage(lageId)), einsatzleiter })
+  await db.lagen.put({ ...(await schreibbareLage(lageId, wer)), einsatzleiter })
   if (verliertRechte) await syncJetzt()
 }
 
@@ -277,8 +361,8 @@ export async function lageBeenden(lageId: string, wer: Akteur): Promise<void> {
 /** Nur Administrator */
 export async function lageReaktivieren(lageId: string, wer: Akteur): Promise<void> {
   await db.transaction('rw', db.lagen, db.lage_tagebuch, async () => {
-    const l = await lageLaden(lageId)
-    await db.lagen.put({ ...l, status: 'aktiv', ende: undefined })
+    const l: Lage = { ...(await lageLaden(lageId)), status: 'aktiv', ende: undefined }
+    await db.lagen.put(l)
     await protokollieren(l, wer, 'system', 'Lage wieder aktiviert')
   })
 }
@@ -328,7 +412,7 @@ export async function einsatzZuordnen(lageId: string, einsatzId: string, wer: Ak
 
 export async function einsatzTrennen(lageId: string, einsatzId: string, wer: Akteur): Promise<void> {
   await db.transaction('rw', TEAM_TABELLEN(), async () => {
-    const lage = await aktiveLage(lageId)
+    const lage = await schreibbareLage(lageId, wer)
     const name = await teamName(lageId, einsatzId)
     const e = await db.einsaetze.get(einsatzId)
     if (e && e.lageId === lageId && einsatzAenderbar(e, wer)) await db.einsaetze.update(einsatzId, { lageId: undefined, geaendertAm: jetzt() })
@@ -390,14 +474,20 @@ export async function objektSpeichern(eingabe: ObjektEingabe, wer: Akteur): Prom
     mediumIds: eingabe.mediumIds?.slice(0, 50),
   }
   return db.transaction('rw', db.lagen, db.lage_objekte, db.lage_tagebuch, async () => {
-    const lage = await aktiveLage(eingabe.lageId)
+    const lage = await schreibbareLage(eingabe.lageId, wer)
     const alt = eingabe.id ? await db.lage_objekte.get(eingabe.id) : undefined
-    const o: LageObjekt = { id: alt?.id ?? eingabe.id ?? neueId(), orgId: lage.orgId, lageId: lage.id, ...felder }
-    await db.lage_objekte.put(o)
-    if (!alt) {
-      const art = o.art === 'befund' ? 'befund' : 'system'
-      await protokollieren(lage, wer, art, `${OBJEKT_ART_LABEL[o.art]} „${o.name}“ eingetragen`)
+    if (eingabe.id && (!alt || alt.lageId !== lage.id)) throw new LageFehler('Das Objekt wurde inzwischen entfernt.')
+    const o: LageObjekt = {
+      id: alt?.id ?? neueId(),
+      orgId: lage.orgId,
+      lageId: lage.id,
+      ...felder,
+      mediumIds: felder.mediumIds ?? alt?.mediumIds,
+      erstelltVon: alt ? alt.erstelltVon : wer.userId,
     }
+    await db.lage_objekte.put(o)
+    const art = o.art === 'befund' ? 'befund' : 'system'
+    await protokollieren(lage, wer, art, `${OBJEKT_ART_LABEL[o.art]} „${o.name}“ ${alt ? 'geändert' : 'eingetragen'}`)
     return o
   })
 }
@@ -407,7 +497,7 @@ export async function objektLoeschen(id: string, wer: Akteur): Promise<void> {
   await db.transaction('rw', db.lagen, db.lage_objekte, db.lage_tagebuch, async () => {
     const o = await db.lage_objekte.get(id)
     if (!o) return
-    const lage = await aktiveLage(o.lageId)
+    const lage = await schreibbareLage(o.lageId, wer)
     await db.lage_objekte.delete(id)
     await protokollieren(lage, wer, 'system', `${OBJEKT_ART_LABEL[o.art]} „${o.name}“ entfernt`)
   })
@@ -433,7 +523,7 @@ async function auftragText(a: Auftrag): Promise<string> {
 export async function auftragErteilen(lageId: string, eingabe: AuftragEingabe, wer: Akteur): Promise<Auftrag> {
   const hinweise = text(eingabe.hinweise, 'Hinweise', MAX_TEXT)
   return db.transaction('rw', AUFTRAG_TABELLEN(), async () => {
-    const lage = await aktiveLage(lageId)
+    const lage = await schreibbareLage(lageId, wer)
     const a: Auftrag = {
       id: neueId(),
       orgId: lage.orgId,
@@ -458,7 +548,7 @@ export async function auftragStatus(auftragId: string, status: AuftragStatus, we
   await db.transaction('rw', AUFTRAG_TABELLEN(), async () => {
     const a = await db.auftraege.get(auftragId)
     if (!a) throw new LageFehler('Auftrag nicht gefunden.')
-    const lage = await aktiveLage(a.lageId)
+    const lage = await schreibbareLage(a.lageId, wer)
     if (a.status === status) return
     const eintrag = { zeit: jetzt(), status, von: wer.name.slice(0, MAX_NAME) || 'Unbekannt', userId: wer.userId }
     await db.auftraege.put({ ...a, status, statusVerlauf: [...a.statusVerlauf, eintrag] })
@@ -466,11 +556,24 @@ export async function auftragStatus(auftragId: string, status: AuftragStatus, we
   })
 }
 
+/** Auftrag nachbearbeiten (Status über `auftragStatus`, damit der Verlauf stimmt) */
+export async function auftragAendern(auftragId: string, eingabe: AuftragEingabe, wer: Akteur): Promise<void> {
+  const hinweise = text(eingabe.hinweise, 'Hinweise', MAX_TEXT)
+  await db.transaction('rw', AUFTRAG_TABELLEN(), async () => {
+    const a = await db.auftraege.get(auftragId)
+    if (!a) throw new LageFehler('Auftrag nicht gefunden.')
+    const lage = await schreibbareLage(a.lageId, wer)
+    const neu: Auftrag = { ...a, einsatzId: eingabe.einsatzId || undefined, art: eingabe.art, gebietId: eingabe.gebietId, prioritaet: eingabe.prioritaet, hinweise }
+    await db.auftraege.put(neu)
+    await protokollieren(lage, wer, 'auftrag', `${await auftragText(neu)} geändert`)
+  })
+}
+
 // ------------------------------------------------------------------ Tagebuch
 
 export async function tagebuchEintrag(lageId: string, inhalt: string, wer: Akteur, art: TagebuchArt = 'eintrag'): Promise<LageTagebuch> {
   const t = text(inhalt, 'Eintrag', MAX_TEXT, true)
-  return db.transaction('rw', db.lagen, db.lage_tagebuch, async () => protokollieren(await aktiveLage(lageId), wer, art, t))
+  return db.transaction('rw', db.lagen, db.lage_tagebuch, async () => protokollieren(await schreibbareLage(lageId, wer), wer, art, t))
 }
 
 // ------------------------------------------------------------------ Fotos (nur Cloud, online)

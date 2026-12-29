@@ -1,4 +1,4 @@
-import { MapPin } from 'lucide-react'
+import { MapPin, Pencil } from 'lucide-react'
 import { Badge, Button } from '../../components/ui'
 import type { Auftrag, AuftragStatus, LageObjekt } from '../../db/types'
 import { fmtZeit } from '../../lib/format'
@@ -13,6 +13,7 @@ export function AuftragKarte({
   teamName,
   erlaubt,
   onGebiet,
+  onBearbeiten,
 }: {
   auftrag: Auftrag
   gebiet?: LageObjekt
@@ -20,6 +21,7 @@ export function AuftragKarte({
   /** Status, die der Benutzer setzen darf */
   erlaubt: AuftragStatus[]
   onGebiet: (o: LageObjekt) => void
+  onBearbeiten?: () => void
 }) {
   const wer = useAkteur()
   const { fehler, laeuft, ausfuehren } = useAktion()
@@ -41,6 +43,11 @@ export function AuftragKarte({
       {gebiet && (
         <Button variant="secondary" className="mt-2 max-w-full" icon={<MapPin size={18} />} onClick={() => onGebiet(gebiet)}>
           <span className="truncate">{gebiet.name}: Koordinaten</span>
+        </Button>
+      )}
+      {onBearbeiten && (
+        <Button variant="secondary" className="mt-2" icon={<Pencil size={18} />} onClick={onBearbeiten}>
+          Bearbeiten
         </Button>
       )}
       {erlaubt.some((s) => s !== a.status) && (
@@ -72,6 +79,7 @@ export function AuftraegeReiter({
   eigene,
   rechte,
   onGebiet,
+  onBearbeiten,
 }: {
   auftraege: Auftrag[]
   objekte: LageObjekt[]
@@ -80,6 +88,8 @@ export function AuftraegeReiter({
   eigene: ReadonlySet<string>
   rechte: LageRechte
   onGebiet: (o: LageObjekt) => void
+  /** nur bei der Nachbearbeitung */
+  onBearbeiten: (a: Auftrag) => void
 }) {
   const gebiete = objekte.filter((o) => o.geometrie.typ === 'polygon')
   const frei = gebiete.filter((g) => !auftraege.some((a) => a.gebietId === g.id))
@@ -94,6 +104,7 @@ export function AuftraegeReiter({
           teamName={teams.find((t) => t.einsatzId === a.einsatzId)?.teamName ?? 'ohne Team'}
           erlaubt={erlaubteStatus(rechte, !!a.einsatzId && eigene.has(a.einsatzId))}
           onGebiet={onGebiet}
+          onBearbeiten={rechte.nachbearbeiten ? () => onBearbeiten(a) : undefined}
         />
       ))}
       {frei.length > 0 && (

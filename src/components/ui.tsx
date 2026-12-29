@@ -105,10 +105,18 @@ export function Select({
   label,
   hint,
   options,
+  gruppe,
   placeholder,
   className,
   ...rest
-}: SelectHTMLAttributes<HTMLSelectElement> & { label: ReactNode; hint?: ReactNode; options: { value: string; label: string; disabled?: boolean }[]; placeholder?: string }) {
+}: SelectHTMLAttributes<HTMLSelectElement> & {
+  label: ReactNode
+  hint?: ReactNode
+  options: { value: string; label: string; disabled?: boolean }[]
+  /** weitere Einträge unter eigener Überschrift am Ende */
+  gruppe?: { label: string; options: { value: string; label: string }[] }
+  placeholder?: string
+}) {
   return (
     <Field label={label} hint={hint} className={className}>
       {(id) => (
@@ -119,6 +127,15 @@ export function Select({
               {o.label}
             </option>
           ))}
+          {!!gruppe?.options.length && (
+            <optgroup label={gruppe.label}>
+              {gruppe.options.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       )}
     </Field>

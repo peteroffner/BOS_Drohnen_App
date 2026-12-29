@@ -444,6 +444,9 @@ export type LageStatus = 'aktiv' | 'beendet'
 export interface Einsatzleiter {
   /** Supabase-User-ID – nur mit Konto kann die Person die Lage führen */
   userId?: string
+  /** verknüpfter Pilot aus der Verwaltung */
+  pilotId?: ID
+  /** „Dienstgrad Vorname Nachname“ bzw. Freitext */
   name: string
   /** externe Person (nicht aus der eigenen Organisation) */
   extern?: boolean
@@ -460,6 +463,18 @@ export interface Lage {
   einsatzleiter: Einsatzleiter
   mittelpunkt?: GeoPunkt
   notiz?: string
+  details?: LageDetails
+}
+
+/** Einsatzdetails der Lage (Grenzen: MAX_* in features/einsatzleitung/logik.ts und Server-Trigger) */
+export interface LageDetails {
+  einsatzart?: string
+  alarmZeit?: ISODate
+  alarmQuelle?: string
+  leitungFeuerwehr?: string
+  kontakt?: string
+  beschreibung?: string
+  bemerkungen?: string
 }
 
 export type TeamStatus = 'bereit' | 'fliegt' | 'landet' | 'akku' | 'pause' | 'abgemeldet'
@@ -496,6 +511,8 @@ export interface LageObjekt {
   notiz?: string
   /** optional; Fotos sind auch über LageMedium.objektId verknüpft */
   mediumIds?: ID[]
+  /** Ersteller (nur für die Anzeige von „Bearbeiten“; verbindlich prüft der Server created_by) */
+  erstelltVon?: string
 }
 
 export type AuftragArt = 'suche' | 'erkundung' | 'waermebild' | 'dokumentation' | 'sonstiges'

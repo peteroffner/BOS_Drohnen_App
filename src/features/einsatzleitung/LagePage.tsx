@@ -1,4 +1,4 @@
-import { ArrowLeft, MapPin, PencilRuler, Plus, RotateCcw, Square, Undo2 } from 'lucide-react'
+import { ArrowLeft, MapPin, Pencil, PencilRuler, Plus, RotateCcw, Square, Trash2, Undo2 } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { Button, cx, EmptyState, Modal } from '../../components/ui'
@@ -9,13 +9,14 @@ import { useMitgliedschaft } from '../auth/kontext'
 import { istEigenerEinsatz } from '../auth/logik'
 import { AuftraegeReiter } from './AuftraegeReiter'
 import { AuftragDialog, LEERER_AUFTRAG, type AuftragEntwurf } from './AuftragDialog'
-import { einsatzleiterSetzen, lageBeenden, lageReaktivieren, useAkteur, useAuftraege, useLage, useLageObjekte, useLageRechte, useLageTeams } from './data'
+import { einsatzleiterSetzen, lageBeenden, lageReaktivieren, objektSpeichern, useAkteur, useAuftraege, useLage, useLageObjekte, useLageRechte, useLageTeams } from './data'
 import { Fehler } from './Fehler'
 import { FotosReiter } from './FotosReiter'
 import { GebietDialog } from './GebietDialog'
-import { LageKarte, type KartenModus } from './LageKarte'
+import { DetailsDialog, LageBearbeitenDialog } from './LageDialoge'
+import { LageKarte, type FormBearbeitung, type KartenModus } from './LageKarte'
 import { LeiterFeld, useKandidaten } from './LeiterFeld'
-import { MAX_POLYGON_PUNKTE, type LageRechte, type LageTeam } from './logik'
+import { MAX_POLYGON_PUNKTE, punktEntfernen, type LageRechte, type LageTeam } from './logik'
 import { MeinTeam } from './MeinTeam'
 import { ObjektDialog } from './ObjektDialog'
 import { TagebuchReiter } from './TagebuchReiter'
@@ -74,9 +75,17 @@ function Ansicht({ lage }: { lage: Lage }) {
   const [eigenePosition, setEigenePosition] = useState<GeoPunkt>()
   const positionMerken = useCallback((p: GeoPunkt) => setEigenePosition(p), [])
 
-  // Zeichnen nur, solange das Recht besteht (Lage könnte währenddessen beendet werden)
-  const aktiverModus: KartenModus = rechte.fuehren ? modus : 'ansicht'
+  const wer = useAkteur()
+  const [form, setForm] = useState<FormBearbeitung>()
+  const formAktion = useAktion()
+  /** Befunde darf auch der Ersteller ändern (der Server prüft das ebenfalls) */
+  const darfBearbeiten = (o: LageObjekt) => rechte.fuehren || (rechte.melden && o.art === 'befund' && !!wer.userId && o.erstelltVon === wer.userId)
+
+  // Zeichnen/Ändern nur, solange das Recht besteht (Lage könnte währenddessen beendet werden)
+  const aktiverModus: KartenModus = modus === 'form' ? (form && darfBearbeiten(form.objekt) ? 'form' : 'ansicht') : rechte.fuehren ? modus : 'ansicht'
   const setModus = (m: KartenModus) => {
+    if (m !== 'form') setForm(undefined)
+    formAktion.setFehler('')
     setModusRoh(m)
     setEntwurf([])
     if (m !== 'ansicht') window.scrollTo({ top: 0 })
@@ -89,6 +98,21 @@ function Ansicht({ lage }: { lage: Lage }) {
   }
   const objekt = objekte.find((o) => o.id === objektId)
   const gebietZeigen = (o: LageObjekt) => setObjektId(o.id)
+  const formStarten = (o: LageObjekt) => {
+    setObjektId(undefined)
+    setForm({ objekt: o, geometrie: o.geometrie })
+    setModus('form')
+  }
+  const formAendern = (teil: Partial<FormBearbeitung>) => setForm((f) => f && { ...f, ...teil })
+  const formSpeichern = async () => {
+    if (!form) return
+    const ok = await formAktion.ausfuehren(() => {
+      // aktueller Stand (andere könnten inzwischen Name/Notiz geändert haben), nur die Geometrie ersetzen
+      const o = objekte.find((x) => x.id === form.objekt.id) ?? form.objekt
+      return objektSpeichern({ id: o.id, lageId: o.lageId, art: o.art, name: o.name, notiz: o.notiz, farbe: o.farbe, geometrie: form.geometrie }, wer)
+    })
+    if (ok) setModus('ansicht')
+  }
 
   const reiterListe: { id: Reiter; label: string }[] = [
     ...(mitMeinTeam ? [{ id: 'mein' as const, label: 'Mein Team' }] : []),
@@ -102,6 +126,11 @@ function Ansicht({ lage }: { lage: Lage }) {
     <div className="flex flex-col lg:h-screen">
       <Kopf versteckt={aktiverModus !== 'ansicht'} lage={lage} teams={teams} objekte={objekte} rechte={rechte} onAuftrag={() => setAuftrag(LEERER_AUFTRAG)} onMarkierung={() => setModus('punkt')} onGebiet={() => setModus('gebiet')} />
       <Fehler text={hinweis} />
+      {rechte.nachbearbeiten && (
+        <p role="note" className="border-b border-amber-200 bg-warn-bg px-3 py-1 text-sm font-semibold text-warn">
+          Beendete Lage – Änderungen werden im Tagebuch als Nachbearbeitung vermerkt.
+        </p>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <section aria-label="Lagekarte" className={cx('relative isolate z-0 min-h-56 shrink-0 lg:h-auto lg:min-w-0 lg:flex-1 lg:shrink', aktiverModus === 'ansicht' ? 'h-[36vh]' : 'h-[62vh]')}
@@ -113,10 +142,43 @@ function Ansicht({ lage }: { lage: Lage }) {
             modus={aktiverModus}
             entwurf={entwurf}
             eigene={eigenePosition}
+            form={form}
+            onForm={formAendern}
             onPunkt={punktGesetzt}
             onObjekt={gebietZeigen}
           />
-          {aktiverModus !== 'ansicht' && (
+          {aktiverModus === 'form' && form && (
+            <div className="absolute left-14 right-2 top-2 z-[1000] flex flex-col gap-2 rounded-lg border border-linie bg-white p-2 shadow-lg">
+              <p className="break-words text-sm font-semibold" role="status">
+                {form.geometrie.typ === 'punkt'
+                  ? `„${form.objekt.name}“: Markierung an die neue Stelle ziehen.`
+                  : `Eckpunkte ziehen. „+“ fügt einen Punkt ein, Eckpunkt antippen wählt ihn aus (${form.geometrie.punkte.length} Punkte).`}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={formAktion.laeuft} onClick={() => void formSpeichern()}>
+                  Speichern
+                </Button>
+                <Button variant="secondary" onClick={() => setModus('ansicht')}>
+                  Abbrechen
+                </Button>
+                {form.geometrie.typ === 'polygon' && form.auswahl !== undefined && (
+                  <Button
+                    variant="secondary"
+                    icon={<Trash2 size={18} />}
+                    disabled={form.geometrie.punkte.length <= 3}
+                    onClick={() => {
+                      if (form.geometrie.typ !== 'polygon') return
+                      formAendern({ geometrie: { typ: 'polygon', punkte: punktEntfernen(form.geometrie.punkte, form.auswahl!) }, auswahl: undefined })
+                    }}
+                  >
+                    Punkt entfernen
+                  </Button>
+                )}
+              </div>
+              <Fehler text={formAktion.fehler} />
+            </div>
+          )}
+          {(aktiverModus === 'punkt' || aktiverModus === 'gebiet') && (
             <div className="absolute left-14 right-2 top-2 z-[1000] flex flex-col gap-2 rounded-lg border border-linie bg-white p-2 shadow-lg">
               <p className="text-sm font-semibold" role="status">
                 {aktiverModus === 'punkt' ? 'Auf die Karte tippen, um die Markierung zu setzen.' : `Eckpunkte antippen – bisher ${entwurf.length} (mindestens 3).`}
@@ -169,14 +231,38 @@ function Ansicht({ lage }: { lage: Lage }) {
               </div>
             )}
             {reiter === 'teams' && <TeamsReiter lage={lage} teams={teams} rechte={rechte} />}
-            {reiter === 'auftraege' && <AuftraegeReiter auftraege={auftraege} objekte={objekte} teams={teams} eigene={eigene} rechte={rechte} onGebiet={gebietZeigen} />}
+            {reiter === 'auftraege' && (
+              <AuftraegeReiter
+                auftraege={auftraege}
+                objekte={objekte}
+                teams={teams}
+                eigene={eigene}
+                rechte={rechte}
+                onGebiet={gebietZeigen}
+                onBearbeiten={(a) =>
+                  setAuftrag({ id: a.id, einsatzId: a.einsatzId ?? '', gebietId: a.gebietId ?? '', art: a.art, prioritaet: a.prioritaet, hinweise: a.hinweise ?? '' })
+                }
+              />
+            )}
             {reiter === 'tagebuch' && <TagebuchReiter lageId={lage.id} darfMelden={rechte.melden} />}
-            {reiter === 'fotos' && <FotosReiter lageId={lage.id} objekte={objekte} darfMelden={rechte.melden} />}
+            {reiter === 'fotos' && <FotosReiter lageId={lage.id} objekte={objekte} darfMelden={rechte.melden} darfHochladen={lage.status === 'aktiv'} />}
           </div>
         </section>
       </div>
 
-      {objekt && <GebietDialog objekt={objekt} auftraege={auftraege} teams={teams} darfLoeschen={rechte.fuehren} onClose={() => setObjektId(undefined)} />}
+      {objekt && (
+        <GebietDialog
+          key={objekt.id}
+          objekt={objekt}
+          auftraege={auftraege}
+          teams={teams}
+          darfLoeschen={rechte.fuehren}
+          darfBearbeiten={aktiverModus === 'ansicht' && darfBearbeiten(objekt)}
+          alleArten={rechte.fuehren}
+          onForm={() => formStarten(objekt)}
+          onClose={() => setObjektId(undefined)}
+        />
+      )}
       {neu && (
         <ObjektDialog
           lageId={lage.id}
@@ -195,6 +281,7 @@ function Ansicht({ lage }: { lage: Lage }) {
           entwurf={auftrag}
           onChange={setAuftrag}
           teams={teams}
+          nachbearbeiten={rechte.nachbearbeiten}
           gebiete={objekte.filter((o) => o.geometrie.typ === 'polygon')}
           onZeichnen={() => setModus('gebiet')}
           onClose={() => setAuftrag(undefined)}
@@ -242,6 +329,8 @@ function Kopf({
   const wer = useAkteur()
   const [beenden, setBeenden] = useState(false)
   const [leiter, setLeiter] = useState<Einsatzleiter>()
+  const [details, setDetails] = useState(false)
+  const [bearbeiten, setBearbeiten] = useState(false)
   const kandidaten = useKandidaten()
   const { fehler, laeuft, ausfuehren, setFehler } = useAktion()
   const leiterName = `${lage.einsatzleiter.name}${lage.einsatzleiter.extern ? ' (extern)' : ''}`
@@ -255,9 +344,20 @@ function Kopf({
       <Link to="/einsatzleitung" aria-label="Zur Übersicht" className="flex min-h-11 min-w-11 items-center justify-center rounded-md hover:bg-white/10">
         <ArrowLeft size={22} />
       </Link>
-      <div className="min-w-0 flex-1 basis-40">
-        <h1 className="break-words text-lg font-bold leading-tight">{lage.name}</h1>
-        <p className="break-words text-xs text-gray-300">{[lage.ort, lage.status === 'beendet' && 'Beendet'].filter(Boolean).join(' · ')}</p>
+      <div className="flex min-w-0 flex-1 basis-40 items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-lg font-bold leading-tight">
+            <button type="button" title="Einsatzdetails" className="min-h-11 max-w-full break-words text-left underline decoration-dotted underline-offset-4" onClick={() => setDetails(true)}>
+              {lage.name}
+            </button>
+          </h1>
+          <p className="break-words text-xs text-gray-300">{[lage.details?.einsatzart, lage.ort, lage.status === 'beendet' && 'Beendet'].filter(Boolean).join(' · ')}</p>
+        </div>
+        {rechte.fuehren && (
+          <button type="button" aria-label="Lage bearbeiten" title="Lage bearbeiten" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-white/30 hover:bg-white/20" onClick={() => setBearbeiten(true)}>
+            <Pencil size={18} />
+          </button>
+        )}
       </div>
       <Dauer lage={lage} />
       {lage.status === 'aktiv' && <WetterChip mittelpunkt={lage.mittelpunkt} teams={teams} objekte={objekte} />}
@@ -284,9 +384,11 @@ function Kopf({
               <Button variant="secondary" className={KOPF_KNOPF} icon={<PencilRuler size={18} />} onClick={onGebiet}>
                 Gebiet zeichnen
               </Button>
-              <Button variant="secondary" className={KOPF_KNOPF} icon={<Square size={18} />} onClick={() => setBeenden(true)}>
-                Lage beenden
-              </Button>
+              {lage.status === 'aktiv' && (
+                <Button variant="secondary" className={KOPF_KNOPF} icon={<Square size={18} />} onClick={() => setBeenden(true)}>
+                  Lage beenden
+                </Button>
+              )}
             </>
           )}
           {rechte.reaktivieren && (
@@ -303,6 +405,8 @@ function Kopf({
       )}
 
       <div className="text-anthrazit">
+        {details && <DetailsDialog lage={lage} darfBearbeiten={rechte.fuehren} onClose={() => setDetails(false)} />}
+        {bearbeiten && rechte.fuehren && <LageBearbeitenDialog lage={lage} rechte={rechte} onClose={() => setBearbeiten(false)} />}
         <Modal
           open={beenden}
           onClose={schliessen}

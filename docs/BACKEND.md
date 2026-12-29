@@ -121,6 +121,15 @@ Tabellen `lagen`, `lage_teams` (id = `<lageId>_<einsatzId>`), `lage_objekte`, `a
 - Foto-Dateien ansehen darf nur, wer melden darf; die Metadaten sehen alle Mitglieder.
 - Policies sind grob (Org + Führen/Melden), weil der Sync per Upsert schreibt; die Feinregeln stehen in `tg_lage_schutz`.
 
+### Nachbearbeiten, Löschen, Details (Migration `20261229000018_lage_admin.sql`)
+
+**Vor dem Ausrollen der App einspielen** (SQL Editor, nach `…000016`/`…000017`), sonst lehnt der Server die Änderungen des Administrators an beendeten Lagen ab. Ersetzt nur `tg_lage_schutz`; Tests in `supabase/tests/85_lage_admin.sql`.
+
+- `admin` darf beendete Lagen **ohne Reaktivierung** nachbearbeiten: Lage, Objekte, Aufträge; Teams nur abmelden; Foto-Metadaten nur ändern; Tagebuch nur `system`/`eintrag` (bleibt append-only). Die App vermerkt jede Änderung als „Nachbearbeitung durch <Name>: …“.
+- Löschen (`lagen.deleted`) und Wiederherstellen nur `admin`. Einsätze behalten ihre `lageId` (Anzeige „Lage gelöscht“). Die App löscht die Foto-Dateien sofort, soweit möglich; den Rest räumt `lage-aufraeumen` ab. Kind-Datensätze bleiben am Server erhalten.
+- `lagen.data.details` (Einsatzart aus fester Liste, `alarmZeit`, `alarmQuelle`, `leitungFeuerwehr`, `kontakt` je 200, `beschreibung`/`bemerkungen` je 2000 Zeichen; keine weiteren Felder).
+- Einsatzleiter wird aus den Piloten gewählt (`einsatzleiter.pilotId`, Name „Dienstgrad Vorname Nachname“). `userId` (= Rechte) gibt es nur, wenn ein Zugang mit dem Piloten verknüpft ist (`mitglieder.pilot_id`). Zusätzlich wählbar: Zugänge ohne (aktives) Pilotprofil, z. B. externe Gäste mit Rolle `leser` (`userId`, `extern`, Name = Anzeigename).
+
 ## Wetter in der Lageansicht (Open-Meteo)
 
 Kein Backend, kein API-Key: der Browser fragt direkt `https://api.open-meteo.com/v1/forecast` ab (CSP `connect-src` in `vite.config.ts`). Code: `src/features/einsatzleitung/wetter.ts`, `wetterHook.ts`, `WetterChip.tsx`. Nur bei aktiver Lage.

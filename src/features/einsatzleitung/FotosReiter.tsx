@@ -80,7 +80,18 @@ function PushAngebot() {
   return zeigen ? <BenachrichtigungenKarte /> : null
 }
 
-export function FotosReiter({ lageId, objekte, darfMelden }: { lageId: string; objekte: LageObjekt[]; darfMelden: boolean }) {
+export function FotosReiter({
+  lageId,
+  objekte,
+  darfMelden,
+  darfHochladen,
+}: {
+  lageId: string
+  objekte: LageObjekt[]
+  darfMelden: boolean
+  /** nach dem Ende gibt es keine neuen Fotos */
+  darfHochladen: boolean
+}) {
   const medien = useLageMedien(lageId)
   const jetzt = useUhr(60_000)
   const { fehler, laeuft, ausfuehren } = useAktion()
@@ -97,7 +108,9 @@ export function FotosReiter({ lageId, objekte, darfMelden }: { lageId: string; o
       )}
       {darfMelden ? (
         <>
-          <FotoKnopf label={laeuft ? 'Wird hochgeladen …' : 'Foto hinzufügen'} disabled={laeuft} onDatei={(f) => void ausfuehren(() => fotoHochladen(lageId, f))} />
+          {darfHochladen && (
+            <FotoKnopf label={laeuft ? 'Wird hochgeladen …' : 'Foto hinzufügen'} disabled={laeuft} onDatei={(f) => void ausfuehren(() => fotoHochladen(lageId, f))} />
+          )}
           <Fehler text={fehler} />
           {medien?.length === 0 && <p className="text-sm text-gray-600">Noch keine Fotos.</p>}
           <div className="grid grid-cols-2 gap-2">

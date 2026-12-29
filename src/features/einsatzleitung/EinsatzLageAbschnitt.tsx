@@ -21,7 +21,14 @@ export function EinsatzLageAbschnitt({ einsatz }: { einsatz: Einsatz }) {
   const [lageId, setLageId] = useState('')
   const [teamName, setTeamName] = useState(einsatz.teamName ?? '')
   const { fehler, laeuft, ausfuehren } = useAktion()
-  if (!erlaubt || einsatz.status === 'abgeschlossen' || !lagen || !meldungen) return null
+  if (!erlaubt || !lagen || !meldungen) return null
+
+  const geloescht = !!einsatz.lageId && !lagen.some((l) => l.id === einsatz.lageId) && (
+    <p className="mb-3 flex items-center gap-2 rounded-lg border border-linie bg-white px-3 py-2 text-sm text-gray-600" data-testid="einsatz-lage-geloescht">
+      <Radar size={20} /> Lage gelöscht
+    </p>
+  )
+  if (einsatz.status === 'abgeschlossen') return geloescht || null
 
   const aktive = lagen.filter((l) => l.status === 'aktiv')
   // Abmeldung in lage_teams gilt nur, wenn der Einsatz nicht selbst noch auf die Lage zeigt
@@ -43,18 +50,21 @@ export function EinsatzLageAbschnitt({ einsatz }: { einsatz: Einsatz }) {
     const r = lageRechte(l, wer)
     return r.fuehren || (r.melden && einsatzRechte.bearbeiten)
   })
-  if (moeglich.length === 0) return null
+  if (moeglich.length === 0) return geloescht || null
   const ziel = moeglich.find((l) => l.id === lageId) ?? moeglich[0]
   return (
-    <Card title="Einsatzleitung" className="mb-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <Select className="min-w-48 flex-1" label="Lage" value={ziel.id} onChange={(e) => setLageId(e.target.value)} options={moeglich.map((l) => ({ value: l.id, label: l.name }))} />
-        <TextInput className="min-w-40 flex-1" label="Teamname" value={teamName} maxLength={MAX_TEAMNAME} placeholder="z. B. Hornisse 1" onChange={(e) => setTeamName(e.target.value)} />
-        <Button variant="secondary" disabled={laeuft} onClick={() => void ausfuehren(() => einsatzZuordnen(ziel.id, einsatz.id, wer, { teamName }))}>
-          Einer Lage zuordnen
-        </Button>
-      </div>
-      <Fehler text={fehler} />
-    </Card>
+    <>
+      {geloescht}
+      <Card title="Einsatzleitung" className="mb-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <Select className="min-w-48 flex-1" label="Lage" value={ziel.id} onChange={(e) => setLageId(e.target.value)} options={moeglich.map((l) => ({ value: l.id, label: l.name }))} />
+          <TextInput className="min-w-40 flex-1" label="Teamname" value={teamName} maxLength={MAX_TEAMNAME} placeholder="z. B. Hornisse 1" onChange={(e) => setTeamName(e.target.value)} />
+          <Button variant="secondary" disabled={laeuft} onClick={() => void ausfuehren(() => einsatzZuordnen(ziel.id, einsatz.id, wer, { teamName }))}>
+            Einer Lage zuordnen
+          </Button>
+        </div>
+        <Fehler text={fehler} />
+      </Card>
+    </>
   )
 }

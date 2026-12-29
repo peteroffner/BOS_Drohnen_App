@@ -40,21 +40,23 @@ export function TeamsReiter({ lage, teams, rechte }: { lage: Lage; teams: LageTe
             )}
             {rechte.fuehren && t.status !== 'abgemeldet' && (
               <>
-                <select
-                  aria-label={`Status von ${t.teamName}`}
-                  className="input ml-auto !w-auto min-h-11"
-                  value={t.status}
-                  onChange={(e) => void ausfuehren(() => teamStatusSetzen(lage.id, t.einsatzId, e.target.value as LageTeam['status'], wer))}
-                >
-                  {(Object.keys(TEAM_STATUS_LABEL) as LageTeam['status'][])
-                    .filter((s) => s !== 'abgemeldet')
-                    .map((s) => (
-                      <option key={s} value={s} disabled={!!t.flug && s !== 'fliegt' && s !== 'landet'}>
-                        {TEAM_STATUS_LABEL[s]}
-                      </option>
-                    ))}
-                </select>
-                <Button variant="secondary" icon={<LogOut size={18} />} onClick={() => void ausfuehren(() => einsatzTrennen(lage.id, t.einsatzId, wer))}>
+                {!rechte.nachbearbeiten && (
+                  <select
+                    aria-label={`Status von ${t.teamName}`}
+                    className="input ml-auto !w-auto min-h-11"
+                    value={t.status}
+                    onChange={(e) => void ausfuehren(() => teamStatusSetzen(lage.id, t.einsatzId, e.target.value as LageTeam['status'], wer))}
+                  >
+                    {(Object.keys(TEAM_STATUS_LABEL) as LageTeam['status'][])
+                      .filter((s) => s !== 'abgemeldet')
+                      .map((s) => (
+                        <option key={s} value={s} disabled={!!t.flug && s !== 'fliegt' && s !== 'landet'}>
+                          {TEAM_STATUS_LABEL[s]}
+                        </option>
+                      ))}
+                  </select>
+                )}
+                <Button variant="secondary" className="ml-auto" icon={<LogOut size={18} />} onClick={() => void ausfuehren(() => einsatzTrennen(lage.id, t.einsatzId, wer))}>
                   Abmelden
                 </Button>
               </>
@@ -62,7 +64,7 @@ export function TeamsReiter({ lage, teams, rechte }: { lage: Lage; teams: LageTe
           </div>
         </article>
       ))}
-      {rechte.fuehren && <TeamZuordnen lage={lage} teams={teams} />}
+      {rechte.fuehren && !rechte.nachbearbeiten && <TeamZuordnen lage={lage} teams={teams} />}
     </div>
   )
 }

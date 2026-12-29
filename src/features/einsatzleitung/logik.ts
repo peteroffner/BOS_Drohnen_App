@@ -8,14 +8,19 @@ import type {
   AuftragPrioritaet,
   AuftragStatus,
   Einsatz,
+  Einsatzleiter,
   Flug,
   GeoPunkt,
   Lage,
+  LageDetails,
   LageGeometrie,
   LageObjektArt,
   LageTeamStatus,
+  Pilot,
   TeamStatus,
 } from '../../db/types'
+import { pilotName } from '../../lib/format'
+import { mitgliedName } from '../auth/logik'
 import { darf, modulErlaubt, type Rolle } from '../../lib/rechte'
 
 export const MAX_NAME = 200
@@ -23,6 +28,9 @@ export const MAX_TEAMNAME = 100
 export const MAX_NOTIZ = 4000
 export const MAX_TEXT = 2000
 export const MAX_POLYGON_PUNKTE = 200
+export const MAX_DETAIL_KURZ = 200
+export const MAX_DETAIL_LANG = 2000
+export const EINSATZARTEN = ['Personensuche', 'Brand', 'Hochwasser/Unwetter', 'Gefahrstoff', 'Verkehrsunfall', 'Lageerkundung', 'Übung', 'Sonstiges'] as const
 export const FOTO_TAGE = 7
 export const FOTO_MAX_KANTE = 2048
 export const FOTO_MAX_BYTES = 10 * 1024 * 1024
@@ -99,6 +107,46 @@ export function farbePruefen(farbe: string | undefined): string | undefined {
   return farbe
 }
 
+/** Leere Felder weg, Längen prüfen; alles leer → undefined */
+export function detailsPruefen(d: LageDetails | undefined): LageDetails | undefined {
+  if (!d) return undefined
+  if (d.einsatzart && !(EINSATZARTEN as readonly string[]).includes(d.einsatzart)) throw new LageFehler('Unbekannte Einsatzart.')
+  if (d.alarmZeit && Number.isNaN(Date.parse(d.alarmZeit))) throw new LageFehler('Ungültige Alarmierungszeit.')
+  const neu: LageDetails = {
+    einsatzart: d.einsatzart || undefined,
+    alarmZeit: d.alarmZeit || undefined,
+    alarmQuelle: text(d.alarmQuelle, 'Quelle der Alarmierung', MAX_DETAIL_KURZ),
+    leitungFeuerwehr: text(d.leitungFeuerwehr, 'Einsatzleitung Feuerwehr', MAX_DETAIL_KURZ),
+    kontakt: text(d.kontakt, 'Kontakt/Funkkanal', MAX_DETAIL_KURZ),
+    beschreibung: text(d.beschreibung, 'Lagebeschreibung', MAX_DETAIL_LANG),
+    bemerkungen: text(d.bemerkungen, 'Bemerkungen', MAX_DETAIL_LANG),
+  }
+  return Object.values(neu).some(Boolean) ? neu : undefined
+}
+
+// ------------------------------------------------------------------ Polygon bearbeiten
+
+/** Neuen Punkt in die Mitte der Kante `kante` (von Punkt i zu i+1, die letzte schließt das Gebiet) */
+export function punktEinfuegen(punkte: readonly GeoPunkt[], kante: number): GeoPunkt[] {
+  if (kante < 0 || kante >= punkte.length || punkte.length >= MAX_POLYGON_PUNKTE) return [...punkte]
+  return [...punkte.slice(0, kante + 1), kantenMitte(punkte, kante), ...punkte.slice(kante + 1)]
+}
+
+export function kantenMitte(punkte: readonly GeoPunkt[], kante: number): GeoPunkt {
+  const a = punkte[kante]
+  const b = punkte[(kante + 1) % punkte.length]
+  return { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 }
+}
+
+/** Mindestens 3 Punkte bleiben */
+export function punktEntfernen(punkte: readonly GeoPunkt[], i: number): GeoPunkt[] {
+  return punkte.length > 3 ? punkte.filter((_, n) => n !== i) : [...punkte]
+}
+
+export function punktVerschieben(punkte: readonly GeoPunkt[], i: number, p: GeoPunkt): GeoPunkt[] {
+  return punkte.map((alt, n) => (n === i ? { lat: p.lat, lng: p.lng } : alt))
+}
+
 // ------------------------------------------------------------------ Rechte
 
 export interface LageRechte {
@@ -108,9 +156,13 @@ export interface LageRechte {
   melden: boolean
   /** beendete Lage wieder aktivieren (nur Administrator) */
   reaktivieren: boolean
+  /** beendete Lage wird nachbearbeitet (nur Administrator): kein Teamstatus, keine Fotos, kein Beenden */
+  nachbearbeiten: boolean
+  /** Lage löschen (nur Administrator) */
+  loeschen: boolean
 }
 
-const KEINE_RECHTE: LageRechte = { fuehren: false, melden: false, reaktivieren: false }
+const KEINE_RECHTE: LageRechte = { fuehren: false, melden: false, reaktivieren: false, nachbearbeiten: false, loeschen: false }
 
 /** Rolle null = lokaler Modus. Der Einsatzleiter der Lage darf führen, egal mit welcher Rolle. */
 export function lageRechte(
@@ -119,14 +171,62 @@ export function lageRechte(
 ): LageRechte {
   if (!lage) return KEINE_RECHTE
   const aktiv = lage.status === 'aktiv'
-  if (!b.rolle) return { fuehren: aktiv, melden: aktiv, reaktivieren: !aktiv }
-  const reaktivieren = !aktiv && b.rolle === 'admin'
-  if (!aktiv || !modulErlaubt(b.rolle, 'modul.einsatzleitung', b.entzogen)) return { ...KEINE_RECHTE, reaktivieren }
+  // lokaler Modus: alles erlaubt
+  const admin = !b.rolle || b.rolle === 'admin'
+  if (admin) return { fuehren: true, melden: true, reaktivieren: !aktiv, nachbearbeiten: !aktiv, loeschen: true }
+  if (!aktiv || !b.rolle || !modulErlaubt(b.rolle, 'modul.einsatzleitung', b.entzogen)) return KEINE_RECHTE
   const leiter = !!b.userId && lage.einsatzleiter.userId === b.userId
-  const nichtEntzogen = (a: string) => b.rolle === 'admin' || !b.entzogen?.includes(a)
+  const nichtEntzogen = (a: string) => !b.entzogen?.includes(a)
   const fuehren = (leiter || darf(b.rolle, 'lage.fuehren', b.entzogen)) && nichtEntzogen('lage.fuehren')
   const melden = fuehren || ((leiter || darf(b.rolle, 'lage.melden', b.entzogen)) && nichtEntzogen('lage.melden'))
-  return { fuehren, melden, reaktivieren }
+  return { ...KEINE_RECHTE, fuehren, melden }
+}
+
+// ------------------------------------------------------------------ Einsatzleiter
+
+export interface Kandidat {
+  pilotId: string
+  /** „Dienstgrad Vorname Nachname“ */
+  name: string
+  /** Konto, das mit dem Piloten verknüpft ist */
+  userId?: string
+}
+
+/** Aktive Piloten, nach Nachname; `zugaenge` = pilotId → userId (null: unbekannt) */
+export function leiterKandidaten(piloten: readonly Pilot[], zugaenge: ReadonlyMap<string, string> | null): Kandidat[] {
+  return piloten
+    .filter((p) => p.aktiv)
+    .sort((a, b) => a.nachname.localeCompare(b.nachname, 'de-AT') || a.vorname.localeCompare(b.vorname, 'de-AT'))
+    .map((p) => ({ pilotId: p.id, name: pilotName(p), userId: zugaenge?.get(p.id) }))
+}
+
+/** Zugang ohne Pilotprofil, z. B. externer Gast (Rolle leser) */
+export interface GastZugang {
+  userId: string
+  name: string
+}
+
+export interface MitgliedZugang {
+  user_id: string
+  pilot_id: string | null
+  anzeigename?: string | null
+  email?: string | null
+}
+
+/** Zugänge, die nicht über die Pilotenliste wählbar sind (kein bzw. kein aktiver Pilot) */
+export function zugaengeOhneProfil(mitglieder: readonly MitgliedZugang[], kandidaten: readonly Kandidat[]): GastZugang[] {
+  const waehlbar = new Set(kandidaten.map((k) => k.userId))
+  return mitglieder
+    .filter((m) => !waehlbar.has(m.user_id))
+    .map((m) => ({ userId: m.user_id, name: mitgliedName(m).slice(0, MAX_NAME) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'de-AT'))
+}
+
+export const leiterAusGast = (g: GastZugang): Einsatzleiter => ({ userId: g.userId, name: g.name, extern: true })
+
+/** Auswahl übernehmen; sind die Zugänge unbekannt, bleibt das Konto desselben Piloten erhalten */
+export function leiterAusKandidat(k: Kandidat, bisher?: Einsatzleiter): Einsatzleiter {
+  return { pilotId: k.pilotId, name: k.name, userId: k.userId ?? (bisher?.pilotId === k.pilotId ? bisher.userId : undefined) }
 }
 
 // ------------------------------------------------------------------ Teams
