@@ -1,5 +1,5 @@
-import { Plus, Search, Users } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ChevronDown, ChevronRight, Plus, Search, Users } from 'lucide-react'
+import { useId, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { db, jetzt, neueId } from '../../db/db'
 import type { Pilot } from '../../db/types'
@@ -10,6 +10,7 @@ import { pilotStatistik, pilotStatus } from '../../lib/stats'
 import { useOrg } from '../../lib/useOrg'
 import { useDarf } from '../auth/kontext'
 import { useEinsaetze, usePiloten } from '../geraete/daten'
+import { gruppiere, GRUPPIERUNG_LABEL, ladeGruppierung, speichereGruppierung, verfuegbareGruppierungen, type Gruppierung, type PilotGruppe } from './gruppierung'
 import { pilotPasst, sortierePiloten, type PilotSortierung, type PilotZeile } from './logic'
 
 const SORTIERUNGEN: { value: PilotSortierung; label: string }[] = [
@@ -26,6 +27,8 @@ export function PilotenListePage() {
   const [inaktive, setInaktive] = useState(false)
   const [suche, setSuche] = useState('')
   const [sortierung, setSortierung] = useState<PilotSortierung>('name')
+  const [gruppierung, setGruppierung] = useState<Gruppierung>(ladeGruppierung)
+  const [zugeklappt, setZugeklappt] = useState<ReadonlySet<string>>(new Set())
   const [neu, setNeu] = useState(false)
   const darfVerwalten = useDarf('pilot.verwalten')
 
@@ -47,6 +50,22 @@ export function PilotenListePage() {
   )
   const aktive = zeilen.filter((z) => z.pilot.aktiv)
   const gruen = aktive.filter((z) => z.status.ampel === 'gruen').length
+  const gruppierungen = verfuegbareGruppierungen(zeilen)
+  // gespeicherte Auswahl ohne passende Daten: ungruppiert anzeigen, aber nicht überschreiben
+  const nach = gruppierungen.includes(gruppierung) ? gruppierung : 'keine'
+  const gruppen = nach === 'keine' ? null : gruppiere(sichtbar, nach, org.name)
+
+  const waehleGruppierung = (g: Gruppierung) => {
+    setGruppierung(g)
+    speichereGruppierung(g)
+    setZugeklappt(new Set())
+  }
+  const klappe = (key: string) =>
+    setZugeklappt((alt) => {
+      const neu = new Set(alt)
+      if (!neu.delete(key)) neu.add(key)
+      return neu
+    })
 
   return (
     <>
@@ -71,12 +90,28 @@ export function PilotenListePage() {
         />
       ) : (
         <>
-          <div className="mb-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-            <div className="relative">
-              <TextInput label="Suche" placeholder="Name, Dienstgrad, Feuerwehr …" value={suche} onChange={(e) => setSuche(e.target.value)} type="search" />
+          <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto] lg:items-end">
+            <div className="relative sm:col-span-2 lg:col-span-1">
+              <TextInput
+                label="Suche"
+                placeholder="Name, Dienstgrad, Feuerwehr …"
+                value={suche}
+                onChange={(e) => {
+                  setSuche(e.target.value)
+                  setZugeklappt(new Set()) // Treffer nicht in zugeklappten Gruppen verstecken
+                }}
+                type="search"
+              />
               <Search size={18} className="pointer-events-none absolute right-3 top-[38px] text-gray-400" />
             </div>
             <Select label="Sortierung" value={sortierung} onChange={(e) => setSortierung(e.target.value as PilotSortierung)} options={SORTIERUNGEN} />
+            <Select
+              label="Gruppieren nach"
+              value={nach}
+              onChange={(e) => waehleGruppierung(e.target.value as Gruppierung)}
+              hint={nach === 'aktiv' && !inaktive ? 'Für die Gruppe „inaktiv“ unten „inaktive anzeigen“ wählen.' : undefined}
+              options={gruppierungen.map((g) => ({ value: g, label: GRUPPIERUNG_LABEL[g] }))}
+            />
           </div>
           <div className="mb-3">
             <Checkbox label={`inaktive anzeigen${anzahlInaktiv ? ` (${anzahlInaktiv})` : ''}`} checked={inaktive} onChange={setInaktive} />
@@ -84,6 +119,13 @@ export function PilotenListePage() {
 
           {sichtbar.length === 0 ? (
             <EmptyState title="Keine Piloten gefunden" text="Suchbegriff ändern oder inaktive Piloten anzeigen." />
+          ) : gruppen ? (
+            <div className="flex flex-col gap-3">
+              {gruppen.map((g) => {
+                const key = `${nach}:${g.key}`
+                return <Gruppe key={key} gruppe={g} offen={!zugeklappt.has(key)} onKlappen={() => klappe(key)} orgName={org.name} />
+              })}
+            </div>
           ) : (
             <ul className="flex flex-col gap-2">
               {sichtbar.map((z) => (
@@ -96,6 +138,32 @@ export function PilotenListePage() {
 
       <PilotAnlegenModal open={neu} onClose={() => setNeu(false)} orgId={org.id} />
     </>
+  )
+}
+
+function Gruppe({ gruppe, offen, onKlappen, orgName }: { gruppe: PilotGruppe; offen: boolean; onKlappen: () => void; orgName: string }) {
+  const id = useId()
+  return (
+    <section>
+      <h2>
+        <button
+          type="button"
+          aria-expanded={offen}
+          aria-controls={id}
+          onClick={onKlappen}
+          className="flex min-h-11 w-full items-center gap-2 rounded-md border border-linie bg-flaeche px-3 py-2 text-left font-bold text-dunkel hover:bg-rot-50"
+        >
+          {offen ? <ChevronDown size={20} aria-hidden className="shrink-0" /> : <ChevronRight size={20} aria-hidden className="shrink-0" />}
+          <span className="min-w-0 flex-1 break-words">{gruppe.name}</span>
+          <span className="rounded-full border border-linie bg-white px-2.5 text-sm font-semibold tabular-nums">{gruppe.zeilen.length}</span>
+        </button>
+      </h2>
+      <ul id={id} hidden={!offen} className={offen ? 'mt-2 flex flex-col gap-2' : undefined}>
+        {gruppe.zeilen.map((z) => (
+          <PilotKarte key={z.pilot.id} z={z} orgName={orgName} />
+        ))}
+      </ul>
+    </section>
   )
 }
 
