@@ -7,7 +7,7 @@ import { antwortText, findeItem, gewaehlteOptionen, itemErledigt } from '../logi
 import { rollenAnzeigeName, UNTERSCHRIFT_ROLLE_LABEL, unterschriftFuer, unterschriftSlots, weitereUnterschriften, zeigeUnterschriftSlots } from '../logic/abschluss'
 import { pilotwechselText } from '../../../lib/stats'
 import { startpunktText } from '../../karte/startpunkt'
-import { akkuNummer, einsatzPiloten, ART_LABEL, EREIGNIS_TYP_LABEL, rechtsgrundlageText, rolleName, sortierteEreignisse, STATUS_LABEL } from '../logic/einsatz'
+import { akkuNummer, einsatzPiloten, ART_LABEL, EREIGNIS_TYP_LABEL, rechtsgrundlageText, rolleName, sortierteEreignisse, STATUS_LABEL, nachStart } from '../logic/einsatz'
 import { alteEinsatzendeEintraege, einsatzendeZeilen, FLUGDIENST_AKTIV_LABEL } from '../logic/einsatzende'
 import { sichereBildUrl } from '../../../lib/sicherheit'
 
@@ -37,7 +37,7 @@ export function EinsatzProtokoll({
     const p = piloten.find((x) => x.id === id)
     return p ? pilotName(p) : rolleName(einsatzPiloten(e).find((r) => r.pilotId === id)) || rolleName(e.rollen.pilot)
   }
-  const fluege = [...e.fluege].sort((a, b) => a.nr - b.nr)
+  const fluege = [...e.fluege].sort(nachStart)
   // Akkuspannung wird nicht mehr erfasst – Spalten nur, wenn alte Flüge Werte haben
   const spannung = fluege.some((f) => f.spannungVor != null || f.spannungNach != null)
   const kopf = ['Nr.', 'Gerät', 'Akku', ...(spannung ? ['Spannung vor', 'Spannung nach'] : []), 'Start', 'Landung', 'Dauer', 'Zwischencheck', 'Pilot', 'Startpunkt']
@@ -150,9 +150,12 @@ export function EinsatzProtokoll({
                 </td>
               </tr>
             )}
-            {fluege.map((f) => (
+            {fluege.map((f, i) => (
               <tr key={f.id}>
-                <Td>{f.nr}</Td>
+                <Td>
+                  {f.nr}
+                  {f.nachgetragen && <span className="block text-xs">nachgetragen</span>}
+                </Td>
                 <Td>{geraete.find((g) => g.id === f.geraetId)?.name}</Td>
                 <Td>{akkuNummer(geraete, f)}</Td>
                 {spannung && <Td>{f.spannungVor != null ? `${f.spannungVor} V` : ''}</Td>}
@@ -160,7 +163,7 @@ export function EinsatzProtokoll({
                 <Td>{fmtZeit(f.start)}</Td>
                 <Td>{fmtZeit(f.landung)}</Td>
                 <Td>{f.landung ? `${dauerMinuten(f.start, f.landung)} min` : ''}</Td>
-                <Td>{f.nr === 1 ? '–' : f.zwischencheck ? '✓' : '✗'}</Td>
+                <Td>{f.zwischencheck ? '✓' : i === 0 || f.nr === 1 ? '–' : '✗'}</Td>
                 <Td>
                   {pName(f.pilotId)}
                   {pilotwechselText(f, pName, true) && (

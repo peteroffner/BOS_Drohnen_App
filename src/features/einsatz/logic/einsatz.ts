@@ -85,6 +85,9 @@ export const laufenderFlug = (e: Pick<Einsatz, 'fluege'>): Flug | undefined => e
 
 export const naechsteFlugNr = (e: Pick<Einsatz, 'fluege'>) => e.fluege.reduce((m, f) => Math.max(m, f.nr), 0) + 1
 
+/** Flüge in zeitlicher Reihenfolge. Flugnummern bleiben unverändert – nachgetragene Flüge haben höhere Nummern. */
+export const nachStart = (a: Pick<Flug, 'start' | 'nr'>, b: Pick<Flug, 'start' | 'nr'>) => a.start.localeCompare(b.start) || a.nr - b.nr
+
 export const rolleName = (r?: Rolle) => r?.name?.trim() ?? ''
 
 /** Alle Piloten des Einsatzes: verantwortlicher Pilot + weitere Piloten (nur besetzte). */
@@ -94,7 +97,7 @@ export function einsatzPiloten(e: Pick<Einsatz, 'rollen'>): Rolle[] {
 
 /** Vorauswahl Pilot beim Flug-Start: zuletzt geflogener Pilot, sonst erster Einsatzpilot mit Verwaltungs-Eintrag. */
 export function vorschlagPilotId(e: Pick<Einsatz, 'rollen' | 'fluege'>): string {
-  const letzter = [...e.fluege].sort((a, b) => b.nr - a.nr)[0]
+  const letzter = [...e.fluege].sort(nachStart).at(-1)
   if (letzter?.pilotId) return letzter.pilotId
   return einsatzPiloten(e).find((r) => r.pilotId)?.pilotId ?? ''
 }

@@ -63,7 +63,7 @@ export function flugbuchZeilen(einsaetze: Einsatz[], piloten: Pilot[], geraete: 
       einsatzort: [e.fluggebiet, e.gemeinde].filter(Boolean).join(', '),
       beschreibung: e.beschreibung || e.grund || '',
       einsatzleiter: einsatzleiterText(e),
-      bemerkung: [flug?.bemerkung, e.anmerkungen].filter(Boolean).join(' · '),
+      bemerkung: [flug?.nachgetragen ? 'nachgetragen' : '', flug?.bemerkung, e.anmerkungen].filter(Boolean).join(' · '),
     }
   })
 }

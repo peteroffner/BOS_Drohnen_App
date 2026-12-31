@@ -61,7 +61,7 @@ export function flugbuchZeilen(einsaetze: Einsatz[], { piloten, geraete }: Stamm
     const g = gMap.get(f.geraetId)
     const flug = e.fluege.find((x) => x.id === f.flugId)
     const akku = f.akkuId ? g?.akkus.find((a) => a.id === f.akkuId) : undefined
-    const bemerkungen = [flug?.bemerkung, akku ? `Akku ${akku.nummer}` : '', flug && flug.spannungVor != null ? `${volt(flug.spannungVor)} / ${volt(flug.spannungNach)} V` : '']
+    const bemerkungen = [flug?.nachgetragen ? 'nachgetragen' : '', flug?.bemerkung, akku ? `Akku ${akku.nummer}` : '', flug && flug.spannungVor != null ? `${volt(flug.spannungVor)} / ${volt(flug.spannungNach)} V` : '']
       .filter(Boolean)
       .join('; ')
     const pName = (id: string) => pilotName(pMap.get(id)) || 'unbekannt'

@@ -344,6 +344,9 @@ export interface Flug {
    * `pilotId` oben = Pilot beim Start. Flugzeit wird je Pilot anteilig gezählt.
    */
   pilotWechsel?: { zeit: ISODate; pilotId: ID }[]
+  /** nachträglich erfasst (vergessener Flug), nicht live gestartet/gelandet */
+  nachgetragen?: boolean
+  nachgetragenAm?: ISODate
 }
 
 export interface Position {

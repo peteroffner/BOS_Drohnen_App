@@ -35,7 +35,7 @@ export function startpunktBezeichnungen(e: Pick<Einsatz, 'fluege'>): string[] {
 
 /** Vorbelegung für einen neuen Flug: Startpunkt des letzten Flugs (mit Startpunkt), sonst die Position des Einsatzes. */
 export function vorschlagStartpunkt(e: Pick<Einsatz, 'fluege' | 'position'>): Startpunkt | undefined {
-  const letzter = [...e.fluege].sort((a, b) => b.nr - a.nr).find((f) => f.startpunkt && (istPosition(f.startpunkt.position) || f.startpunkt.bezeichnung?.trim()))
+  const letzter = [...e.fluege].sort((a, b) => (b.start ?? '').localeCompare(a.start ?? '') || b.nr - a.nr).find((f) => f.startpunkt && (istPosition(f.startpunkt.position) || f.startpunkt.bezeichnung?.trim()))
   if (letzter) return normalisiereStartpunkt(letzter.startpunkt)
   return istPosition(e.position) ? normalisiereStartpunkt({ position: e.position }) : undefined
 }

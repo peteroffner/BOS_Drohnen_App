@@ -1,4 +1,4 @@
-import { PlaneLanding, PlaneTakeoff, Pencil, Plus, ShieldAlert, Trash2 } from 'lucide-react'
+import { ClipboardPlus, PlaneLanding, PlaneTakeoff, Pencil, Plus, ShieldAlert, Trash2 } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -6,10 +6,11 @@ import type { Einsatz, Flug, Geraet, Pilot } from '../../../db/types'
 import { Badge, Button, Card, Checkbox, EmptyState, Field, Modal, Select, TextInput } from '../../../components/ui'
 import { db, jetzt, neueId } from '../../../db/db'
 import { dauerMinuten } from '../../../lib/calc'
-import { fmtZeit, fromLocalInput, pilotName, toLocalInput } from '../../../lib/format'
+import { fmtDatum, fmtZeit, fromLocalInput, pilotName, toDateInput, toLocalInput } from '../../../lib/format'
 import type { FlugFreigabe } from '../logic/checkliste'
-import { akkuNummer, einsatzPiloten, geraetAuswaehlbar, formatLaufzeit, laufenderFlug, naechsteFlugNr, vorschlagPilotId } from '../logic/einsatz'
-import { aendereEinsatz } from '../data'
+import { akkuNummer, einsatzPiloten, geraetAuswaehlbar, formatLaufzeit, laufenderFlug, nachStart, naechsteFlugNr, vorschlagPilotId } from '../logic/einsatz'
+import { aendereEinsatz, EinsatzGesperrtError } from '../data'
+import { pruefeNachtrag } from '../logic/nachtrag'
 import { pilotwechselText } from '../../../lib/stats'
 import { startpunktText } from '../../karte/startpunkt'
 import { flugPilotName, pruefeWechsel, sortierteWechsel, uebernehmePilot, vorschlagWechsel, type WechselEintrag } from './FlugLogik'
@@ -35,11 +36,14 @@ export function FluegeSchritt({ einsatz, piloten, geraete, freigabe, gesperrt }:
   const [startOffen, setStartOffen] = useState(false)
   const [landungOffen, setLandungOffen] = useState(false)
   const [uebOffen, setUebOffen] = useState(false)
+  const [nachtragOffen, setNachtragOffen] = useState(false)
   const [bearbeite, setBearbeite] = useState<Flug | null>(null)
   const laufend = laufenderFlug(einsatz)
   const einsatzGeraete = geraete.filter((g) => einsatz.geraetIds.includes(g.id))
   /** Flüge starten/landen/Pilot wechseln nur im laufenden Einsatz – bei abgeschlossenem nur Korrigieren (Admin-Bearbeitung) */
   const betrieb = !gesperrt && einsatz.status !== 'abgeschlossen'
+  /** Vergessene Flüge nachtragen: Admin-Bearbeitung (abgeschlossen) bzw. Bearbeitungsrecht im laufenden/nachzubereitenden Einsatz */
+  const nachtrag = !gesperrt && einsatz.status !== 'vorbereitung'
 
   return (
     <div className="flex flex-col gap-4">
@@ -92,7 +96,16 @@ export function FluegeSchritt({ einsatz, piloten, geraete, freigabe, gesperrt }:
         </Card>
       )}
 
-      <Card title="Verwendete Akkus / Flug">
+      <Card
+        title="Verwendete Akkus / Flug"
+        actions={
+          nachtrag && (
+            <Button size="sm" variant="secondary" icon={<ClipboardPlus size={18} />} onClick={() => setNachtragOffen(true)}>
+              Flug nachtragen
+            </Button>
+          )
+        }
+      >
         {einsatz.fluege.length === 0 ? (
           <EmptyState title="Noch keine Flüge" />
         ) : (
@@ -102,6 +115,9 @@ export function FluegeSchritt({ einsatz, piloten, geraete, freigabe, gesperrt }:
 
       {startOffen && (
         <FlugStartModal einsatz={einsatz} piloten={piloten} geraete={einsatzGeraete} onClose={() => setStartOffen(false)} />
+      )}
+      {nachtragOffen && nachtrag && (
+        <FlugNachtragModal einsatz={einsatz} piloten={piloten} geraete={einsatzGeraete.length ? einsatzGeraete : geraete} onClose={() => setNachtragOffen(false)} />
       )}
       {landungOffen && laufend && <LandungModal einsatz={einsatz} flug={laufend} onClose={() => setLandungOffen(false)} />}
       {bearbeite && (
@@ -167,9 +183,9 @@ function PilotSelect({ id, einsatz, piloten, value, onChange, leer }: { id: stri
   )
 }
 
-function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], f?: Flug, pilotLabel?: string) {
+function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], f?: Flug, pilotLabel?: string, nachtrag = false) {
   const vorPilot = f?.pilotId ?? vorschlagPilotId(einsatz)
-  const letzter = [...einsatz.fluege].sort((a, b) => b.nr - a.nr)[0]
+  const letzter = [...einsatz.fluege].sort(nachStart).at(-1)
   const vorGeraet = f?.geraetId ?? letzter?.geraetId ?? geraete[0]?.id ?? ''
   const [pilotId, setPilotId] = useState(vorPilot)
   const [geraetId, setGeraetId] = useState(vorGeraet)
@@ -178,7 +194,7 @@ function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], 
   const verliehen = useLiveQuery(async () => new Map((await db.ausleihen.where('status').equals('verliehen').toArray()).map((a) => [a.geraetId, a.empfaenger])), []) ?? new Map<string, string>()
   const auswahl = (g: Geraet) => geraetAuswaehlbar(g, verliehen.get(g.id))
   const hinweis = geraet ? auswahl(geraet) : undefined
-  const akkus = (geraet?.akkus ?? []).filter((a) => a.art === 'drohne' && (a.status !== 'ausgemustert' || a.id === akkuId))
+  const akkus = (geraet?.akkus ?? []).filter((a) => a.art === 'drohne' && (nachtrag || a.status !== 'ausgemustert' || a.id === akkuId))
   const einsatzIds = einsatzPiloten(einsatz).map((r) => r.pilotId).filter((x): x is string => !!x)
   const felder = (
     <>
@@ -195,22 +211,22 @@ function useFlugFormular(einsatz: Einsatz, piloten: Pilot[], geraete: Geraet[], 
         options={geraete.map((g) => {
           const a = auswahl(g)
           // bereits eingetragenes Gerät (Korrektur) bleibt wählbar, auch wenn es inzwischen in Wartung ist
-          const bestehend = g.id === f?.geraetId
+          const bestehend = nachtrag || g.id === f?.geraetId
           const zusatz = a.grund ? ` (${a.grund})` : a.hinweis ? ` (verliehen an ${verliehen.get(g.id) || 'andere Organisation'})` : ''
           return { value: g.id, label: g.name + zusatz, disabled: !a.ok && !bestehend }
         })}
-        hint={hinweis?.hinweis ?? (hinweis && !hinweis.ok && geraet?.id !== f?.geraetId ? `Gerät ${hinweis.grund} – bitte anderes Gerät wählen.` : undefined)}
+        hint={nachtrag ? (hinweis && !hinweis.ok ? `Gerät ${hinweis.grund} – für den Nachtrag trotzdem wählbar.` : undefined) : hinweis?.hinweis ?? (hinweis && !hinweis.ok && geraet?.id !== f?.geraetId ? `Gerät ${hinweis.grund} – bitte anderes Gerät wählen.` : undefined)}
       />
       <Select
         label="Akku"
         value={akkuId}
         onChange={(e) => setAkkuId(e.target.value)}
-        options={akkus.map((a) => ({ value: a.id, label: `Akku ${a.nummer}${a.status === 'beobachten' ? ' (beobachten)' : ''}` }))}
+        options={akkus.map((a) => ({ value: a.id, label: `Akku ${a.nummer}${a.status === 'beobachten' ? ' (beobachten)' : a.status === 'ausgemustert' ? ' (ausgemustert)' : ''}` }))}
         placeholder={akkus.length ? '– wählen –' : 'keine Akkus erfasst'}
       />
     </>
   )
-  return { pilotId, geraetId, akkuId, felder, geraetGesperrt: !!hinweis && !hinweis.ok && geraetId !== f?.geraetId }
+  return { pilotId, geraetId, akkuId, felder, geraetGesperrt: !nachtrag && !!hinweis && !hinweis.ok && geraetId !== f?.geraetId }
 }
 
 function FlugStartModal({ einsatz, piloten, geraete, onClose }: { einsatz: Einsatz; piloten: Pilot[]; geraete: Geraet[]; onClose: () => void }) {
@@ -310,15 +326,184 @@ function LandungModal({ einsatz, flug, onClose }: { einsatz: Einsatz; flug: Flug
   )
 }
 
-function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { einsatz: Einsatz; flug: Flug; piloten: Pilot[]; geraete: Geraet[]; onClose: () => void }) {
-  const form = useFlugFormular(einsatz, piloten, geraete, flug, 'Pilot beim Start')
-  const sp = useStartpunkt(einsatz, flug)
+/** Speichern mit Fehlermeldung, falls z. B. die Admin-Bearbeitung inzwischen abgelaufen ist. */
+function useSpeichern(einsatzId: string, onClose: () => void) {
+  const [fehler, setFehler] = useState('')
+  const [laeuft, setLaeuft] = useState(false)
+  return {
+    laeuft,
+    ausfuehren: async (fn: (e: Einsatz) => void) => {
+      setLaeuft(true)
+      try {
+        await aendereEinsatz(einsatzId, fn)
+        onClose()
+      } catch (err) {
+        console.error(err)
+        setFehler(err instanceof EinsatzGesperrtError ? 'Die Admin-Bearbeitung ist beendet – bitte neu starten.' : 'Speichern fehlgeschlagen.')
+        setLaeuft(false)
+      }
+    },
+    meldung: fehler && (
+      <p role="alert" className="font-semibold text-fehler">
+        {fehler}
+      </p>
+    ),
+  }
+}
+
+/** Zustand der Pilotwechsel eines Flugs (Korrigieren und Nachtragen). */
+function usePilotwechsel(einsatz: Einsatz, startIso: string | undefined, landIso: string | undefined, startPilotId: string, flug?: Flug) {
   const [wechsel, setWechsel] = useState<WechselEintrag[]>(() =>
-    [...(flug.pilotWechsel ?? [])]
+    [...(flug?.pilotWechsel ?? [])]
       .sort((a, b) => a.zeit.localeCompare(b.zeit))
       .map((w, i) => ({ schluessel: `w${i}`, original: w.zeit, eingabe: toLocalInput(w.zeit), pilotId: w.pilotId })),
   )
   const [zaehler, setZaehler] = useState(0)
+  const wechselFehler = pruefeWechsel(startIso, landIso, startPilotId, wechsel)
+  const einsatzPilotIds = einsatzPiloten(einsatz).map((r) => r.pilotId).filter((x): x is string => !!x)
+  return {
+    wechsel,
+    setWechsel,
+    wechselFehler,
+    wechselOk: wechselFehler.every((x) => !x),
+    aendereWechsel: (i: number, teil: Partial<WechselEintrag>) => setWechsel((x) => x.map((w, j) => (j === i ? { ...w, ...teil } : w))),
+    fuegeWechselHinzu: () => {
+      if (!startIso) return
+      const v = vorschlagWechsel(startIso, landIso, startPilotId, wechsel, einsatzPilotIds)
+      setWechsel((x) => [...x, { schluessel: `n${zaehler}`, eingabe: toLocalInput(v.zeit), pilotId: v.pilotId }])
+      setZaehler((z) => z + 1)
+    },
+  }
+}
+
+function PilotwechselListe({ einsatz, piloten, startIso, pw }: { einsatz: Einsatz; piloten: Pilot[]; startIso: string | undefined; pw: ReturnType<typeof usePilotwechsel> }) {
+  const { wechsel, setWechsel, wechselFehler, wechselOk, aendereWechsel, fuegeWechselHinzu } = pw
+  return (
+    <section className="rounded-md border border-linie p-3" data-testid="wechsel-liste" aria-label="Wer ist geflogen?">
+      <h3 className="mb-1 text-sm font-bold">Wer ist geflogen?</h3>
+      <p className="mb-3 text-sm text-gray-700">
+        Erster Pilot ist der Pilot beim Start (oben bei „Pilot beim Start“). Hier folgen die Pilotwechsel während des Flugs, jeweils mit Uhrzeit.
+      </p>
+      {wechsel.length === 0 && <p className="mb-3 text-sm text-gray-600">Kein Pilotwechsel – der Pilot beim Start ist den ganzen Flug geflogen.</p>}
+      <ul className="flex flex-col gap-3">
+        {wechsel.map((w, i) => (
+          <li key={w.schluessel} className="rounded-md border border-linie bg-flaeche p-3" data-testid="wechsel-zeile">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TextInput label={`Wechsel ${i + 1}: Uhrzeit`} type="datetime-local" value={w.eingabe} onChange={(e) => aendereWechsel(i, { eingabe: e.target.value })} error={wechselFehler[i] && !wechselFehler[i]!.includes('Pilot') ? wechselFehler[i] : undefined} />
+              <Field label={`Wechsel ${i + 1}: neuer Pilot`} error={wechselFehler[i] && wechselFehler[i]!.includes('Pilot') ? wechselFehler[i] : undefined}>
+                {(id) => <PilotSelect id={id} einsatz={einsatz} piloten={piloten} value={w.pilotId} onChange={(v) => aendereWechsel(i, { pilotId: v })} leer="waehlen" />}
+              </Field>
+            </div>
+            <div className="mt-2 flex justify-end">
+              <Button variant="ghost" aria-label={`Wechsel ${i + 1} entfernen`} icon={<Trash2 size={18} />} onClick={() => setWechsel((x) => x.filter((_, j) => j !== i))}>
+                Entfernen
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <Button variant="secondary" className="mt-3 w-full sm:w-auto" icon={<Plus size={18} />} disabled={!startIso} onClick={fuegeWechselHinzu}>
+        Pilotwechsel hinzufügen
+      </Button>
+      {!wechselOk && <p role="alert" className="mt-2 text-sm font-semibold text-fehler">Bitte die markierten Pilotwechsel korrigieren, sonst kann nicht gespeichert werden.</p>}
+    </section>
+  )
+}
+
+/** Vergessenen Flug nachträglich erfassen (ohne Flugfreigabe/Stoppuhr). */
+function FlugNachtragModal({ einsatz, piloten, geraete, onClose }: { einsatz: Einsatz; piloten: Pilot[]; geraete: Geraet[]; onClose: () => void }) {
+  const form = useFlugFormular(einsatz, piloten, geraete, undefined, undefined, true)
+  const sp = useStartpunkt(einsatz)
+  const [datum, setDatum] = useState(toDateInput(einsatz.datum))
+  const [start, setStart] = useState('')
+  const [landung, setLandung] = useState('')
+  const [zc, setZc] = useState(false)
+  const [bemerkung, setBemerkung] = useState('')
+  const zeiten = pruefeNachtrag(einsatz, datum, start, landung)
+  const pw = usePilotwechsel(einsatz, zeiten.startIso, zeiten.landIso, form.pilotId)
+  const speichern = useSpeichern(einsatz.id, onClose)
+  const ausgefuellt = !!(datum && start && landung)
+  const ok = !zeiten.fehler && pw.wechselOk && !!form.geraetId && (!!form.pilotId || !!einsatz.rollen.pilot?.name)
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Flug nachtragen"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Abbrechen
+          </Button>
+          <Button
+            disabled={!ok || speichern.laeuft}
+            icon={<ClipboardPlus size={20} />}
+            onClick={() => {
+              const startpunkt = sp.wert()
+              const wechsel = sortierteWechsel(pw.wechsel)
+              void speichern.ausfuehren((e) => {
+                e.fluege.push({
+                  id: neueId(),
+                  nr: naechsteFlugNr(e),
+                  pilotId: form.pilotId,
+                  geraetId: form.geraetId,
+                  akkuId: form.akkuId || undefined,
+                  start: zeiten.startIso!,
+                  landung: zeiten.landIso!,
+                  zwischencheck: zc,
+                  ...(bemerkung.trim() ? { bemerkung: bemerkung.trim() } : {}),
+                  ...(startpunkt ? { startpunkt } : {}),
+                  ...(wechsel.length ? { pilotWechsel: wechsel } : {}),
+                  nachgetragen: true,
+                  nachgetragenAm: jetzt(),
+                })
+                for (const id of [form.pilotId, ...wechsel.map((w) => w.pilotId)]) uebernehmePilot(e, piloten, id)
+              })
+            }}
+          >
+            Flug speichern
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        {speichern.meldung}
+        <p className="text-sm text-gray-700">Für vergessene, bereits beendete Flüge. Der Flug wird als „nachgetragen“ gekennzeichnet.</p>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <div className="col-span-2 sm:col-span-1">
+            <TextInput label="Datum" type="date" value={datum} onChange={(e) => setDatum(e.target.value)} />
+          </div>
+          <TextInput label="Startzeit" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+          <TextInput label="Landezeit" type="time" value={landung} onChange={(e) => setLandung(e.target.value)} />
+        </div>
+        {ausgefuellt && zeiten.fehler && (
+          <p role="alert" className="text-sm font-semibold text-fehler">
+            {zeiten.fehler}
+          </p>
+        )}
+        {!zeiten.fehler && (
+          <div role="status" className="text-sm">
+            <p>Flugdauer: {zeiten.minuten} min</p>
+            {zeiten.warnungen.map((w) => (
+              <p key={w} className="mt-1 font-semibold text-gray-800">
+                ⚠ {w}
+              </p>
+            ))}
+          </div>
+        )}
+        {form.felder}
+        <StartpunktFeld einsatz={einsatz} sp={sp} />
+        <PilotwechselListe einsatz={einsatz} piloten={piloten} startIso={zeiten.startIso} pw={pw} />
+        <Checkbox checked={zc} onChange={setZc} label="Zwischencheck (Punkte 12–17) erledigt" />
+        <TextInput label="Bemerkung" value={bemerkung} onChange={(e) => setBemerkung(e.target.value)} />
+      </div>
+    </Modal>
+  )
+}
+
+function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { einsatz: Einsatz; flug: Flug; piloten: Pilot[]; geraete: Geraet[]; onClose: () => void }) {
+  const form = useFlugFormular(einsatz, piloten, geraete, flug, 'Pilot beim Start')
+  const sp = useStartpunkt(einsatz, flug)
+  const abgeschlossen = einsatz.status === 'abgeschlossen'
   const [start, setStart] = useState(toLocalInput(flug.start))
   const [landung, setLandung] = useState(toLocalInput(flug.landung))
   const [zc, setZc] = useState(flug.zwischencheck)
@@ -326,17 +511,10 @@ function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { ein
   const [loeschen, setLoeschen] = useState(false)
   const startIso = fromLocalInput(start)
   const landIso = fromLocalInput(landung)
-  const fehler = !startIso ? 'Startzeit fehlt' : landIso && landIso < startIso ? 'Landung liegt vor dem Start' : undefined
-  const wechselFehler = pruefeWechsel(startIso, landIso, form.pilotId, wechsel)
-  const wechselOk = wechselFehler.every((x) => !x)
-  const einsatzPilotIds = einsatzPiloten(einsatz).map((r) => r.pilotId).filter((x): x is string => !!x)
-  const aendereWechsel = (i: number, teil: Partial<WechselEintrag>) => setWechsel((x) => x.map((w, j) => (j === i ? { ...w, ...teil } : w)))
-  const fuegeWechselHinzu = () => {
-    if (!startIso) return
-    const v = vorschlagWechsel(startIso, landIso, form.pilotId, wechsel, einsatzPilotIds)
-    setWechsel((x) => [...x, { schluessel: `n${zaehler}`, eingabe: toLocalInput(v.zeit), pilotId: v.pilotId }])
-    setZaehler((z) => z + 1)
-  }
+  const fehler = !startIso ? 'Startzeit fehlt' : landIso && landIso < startIso ? 'Landung liegt vor dem Start' : !landIso && abgeschlossen ? 'Landezeit fehlt (Einsatz ist abgeschlossen)' : undefined
+  const pw = usePilotwechsel(einsatz, startIso, landIso, form.pilotId, flug)
+  const { wechsel, wechselOk } = pw
+  const speichern = useSpeichern(einsatz.id, onClose)
   return (
     <Modal
       open
@@ -347,12 +525,11 @@ function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { ein
           {loeschen ? (
             <Button
               variant="danger"
-              onClick={async () => {
-                await aendereEinsatz(einsatz.id, (e) => {
+              onClick={() =>
+                void speichern.ausfuehren((e) => {
                   e.fluege = e.fluege.filter((x) => x.id !== flug.id)
                 })
-                onClose()
-              }}
+              }
             >
               Wirklich löschen
             </Button>
@@ -363,8 +540,8 @@ function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { ein
           )}
           <Button
             disabled={!!fehler || !wechselOk}
-            onClick={async () => {
-              await aendereEinsatz(einsatz.id, (e) => {
+            onClick={() =>
+              void speichern.ausfuehren((e) => {
                 const f = e.fluege.find((x) => x.id === flug.id)
                 if (!f) return
                 Object.assign(f, {
@@ -385,8 +562,7 @@ function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { ein
                 else delete f.pilotWechsel
                 for (const id of [form.pilotId, ...gespeichert.map((w) => w.pilotId)]) uebernehmePilot(e, piloten, id)
               })
-              onClose()
-            }}
+            }
           >
             Speichern
           </Button>
@@ -394,40 +570,15 @@ function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { ein
       }
     >
       <div className="flex flex-col gap-4">
+        {speichern.meldung}
+        {flug.nachgetragen && <p className="text-sm text-gray-600">Nachgetragener Flug{flug.nachgetragenAm ? ` (erfasst am ${fmtDatum(flug.nachgetragenAm)})` : ''}.</p>}
         {form.felder}
         <div className="grid gap-4 sm:grid-cols-2">
           <TextInput label="Start" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} error={!startIso ? fehler : undefined} />
-          <TextInput label="Landung" type="datetime-local" value={landung} onChange={(e) => setLandung(e.target.value)} error={startIso ? fehler : undefined} hint="leer = Flug läuft noch" />
+          <TextInput label="Landung" type="datetime-local" value={landung} onChange={(e) => setLandung(e.target.value)} error={startIso ? fehler : undefined} hint={abgeschlossen ? undefined : 'leer = Flug läuft noch'} />
         </div>
         <StartpunktFeld einsatz={einsatz} sp={sp} />
-        <section className="rounded-md border border-linie p-3" data-testid="wechsel-liste" aria-label="Wer ist geflogen?">
-          <h3 className="mb-1 text-sm font-bold">Wer ist geflogen?</h3>
-          <p className="mb-3 text-sm text-gray-700">
-            Erster Pilot ist der Pilot beim Start (oben bei „Pilot beim Start“). Hier folgen die Pilotwechsel während des Flugs, jeweils mit Uhrzeit.
-          </p>
-          {wechsel.length === 0 && <p className="mb-3 text-sm text-gray-600">Kein Pilotwechsel – der Pilot beim Start ist den ganzen Flug geflogen.</p>}
-          <ul className="flex flex-col gap-3">
-            {wechsel.map((w, i) => (
-              <li key={w.schluessel} className="rounded-md border border-linie bg-flaeche p-3" data-testid="wechsel-zeile">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <TextInput label={`Wechsel ${i + 1}: Uhrzeit`} type="datetime-local" value={w.eingabe} onChange={(e) => aendereWechsel(i, { eingabe: e.target.value })} error={wechselFehler[i] && !wechselFehler[i]!.includes('Pilot') ? wechselFehler[i] : undefined} />
-                  <Field label={`Wechsel ${i + 1}: neuer Pilot`} error={wechselFehler[i] && wechselFehler[i]!.includes('Pilot') ? wechselFehler[i] : undefined}>
-                    {(id) => <PilotSelect id={id} einsatz={einsatz} piloten={piloten} value={w.pilotId} onChange={(v) => aendereWechsel(i, { pilotId: v })} leer="waehlen" />}
-                  </Field>
-                </div>
-                <div className="mt-2 flex justify-end">
-                  <Button variant="ghost" aria-label={`Wechsel ${i + 1} entfernen`} icon={<Trash2 size={18} />} onClick={() => setWechsel((x) => x.filter((_, j) => j !== i))}>
-                    Entfernen
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <Button variant="secondary" className="mt-3 w-full sm:w-auto" icon={<Plus size={18} />} disabled={!startIso} onClick={fuegeWechselHinzu}>
-            Pilotwechsel hinzufügen
-          </Button>
-          {!wechselOk && <p role="alert" className="mt-2 text-sm font-semibold text-fehler">Bitte die markierten Pilotwechsel korrigieren, sonst kann nicht gespeichert werden.</p>}
-        </section>
+        <PilotwechselListe einsatz={einsatz} piloten={piloten} startIso={startIso} pw={pw} />
         <Checkbox checked={zc} onChange={setZc} label="Zwischencheck (Punkte 12–17) erledigt" />
         <TextInput label="Bemerkung" value={bemerkung} onChange={(e) => setBemerkung(e.target.value)} />
       </div>
@@ -436,7 +587,7 @@ function FlugBearbeitenModal({ einsatz, flug, piloten, geraete, onClose }: { ein
 }
 
 export function FlugTabelle({ einsatz, piloten, geraete, onBearbeiten }: { einsatz: Einsatz; piloten: Pilot[]; geraete: Geraet[]; onBearbeiten?: (f: Flug) => void }) {
-  const fluege = [...einsatz.fluege].sort((a, b) => a.nr - b.nr)
+  const fluege = [...einsatz.fluege].sort(nachStart)
   const summe = fluege.reduce((s, f) => s + dauerMinuten(f.start, f.landung), 0)
   const mehrereGeraete = new Set(fluege.map((f) => f.geraetId)).size > 1
   const spannung = hatSpannung(fluege)
@@ -456,16 +607,23 @@ export function FlugTabelle({ einsatz, piloten, geraete, onBearbeiten }: { einsa
             <th className="py-2 pr-2">Zwischencheck</th>
             <th className="py-2 pr-2">Pilot</th>
             <th className="py-2 pr-2">Startpunkt</th>
-            {onBearbeiten && <th className="py-2" />}
+            {onBearbeiten && <th className="sticky -right-4 bg-white py-2" />}
           </tr>
         </thead>
         <tbody>
-          {fluege.map((f) => {
+          {fluege.map((f, i) => {
             const wechselText = pilotwechselText(f, pName)
             const g = geraete.find((x) => x.id === f.geraetId)
             return (
               <tr key={f.id} className="border-b border-linie">
-                <td className="py-2 pr-2 font-bold">{f.nr}</td>
+                <td className="py-2 pr-2 font-bold">
+                  {f.nr}
+                  {f.nachgetragen && (
+                    <span className="block">
+                      <Badge color="gelb">nachgetragen</Badge>
+                    </span>
+                  )}
+                </td>
                 <td className="py-2 pr-2">
                   {akkuNummer(geraete, f)}
                   {mehrereGeraete && g && <span className="block text-xs text-gray-600">{g.name}</span>}
@@ -475,7 +633,7 @@ export function FlugTabelle({ einsatz, piloten, geraete, onBearbeiten }: { einsa
                 <td className="py-2 pr-2 tabular-nums">{fmtZeit(f.start)}</td>
                 <td className="py-2 pr-2 tabular-nums">{f.landung ? fmtZeit(f.landung) : <Badge color="rot">läuft</Badge>}</td>
                 <td className="py-2 pr-2 tabular-nums">{f.landung ? `${dauerMinuten(f.start, f.landung)} min` : ''}</td>
-                <td className="py-2 pr-2">{f.nr === 1 ? '–' : f.zwischencheck ? '✓' : <Badge color="gelb">nein</Badge>}</td>
+                <td className="py-2 pr-2">{f.zwischencheck ? '✓' : i === 0 || f.nr === 1 ? '–' : <Badge color="gelb">nein</Badge>}</td>
                 <td className="py-2 pr-2">
                   {wechselText ? (
                     <span className="block" data-testid="pilotwechsel">
@@ -490,7 +648,7 @@ export function FlugTabelle({ einsatz, piloten, geraete, onBearbeiten }: { einsa
                   {f.startpunkt?.position && <span className="block text-xs tabular-nums text-gray-600">{startpunktText({ position: f.startpunkt.position })}</span>}
                 </td>
                 {onBearbeiten && (
-                  <td className="py-1 text-right">
+                  <td className="sticky -right-4 bg-white py-1 pl-1 pr-2 text-right shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.25)]">
                     <Button size="sm" variant="ghost" aria-label={`Flug ${f.nr} korrigieren`} onClick={() => onBearbeiten(f)}>
                       <Pencil size={16} />
                     </Button>

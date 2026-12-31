@@ -7,7 +7,7 @@ import { pilotwechselText } from '../../../lib/stats'
 import { startpunktText } from '../../karte/startpunkt'
 import { alleItems, VORLAGEN } from '../../../templates/checkliste_v9'
 import { UNTERSCHRIFT_ROLLE_LABEL, unterschriftFuer, unterschriftSlots, weitereUnterschriften, zeigeUnterschriftSlots } from '../../einsatz/logic/abschluss'
-import { RECHTSGRUNDLAGE_LABEL } from '../../einsatz/logic/einsatz'
+import { RECHTSGRUNDLAGE_LABEL, nachStart } from '../../einsatz/logic/einsatz'
 import { alteEinsatzendeEintraege, einsatzendeZeilen, FLUGDIENST_AKTIV_LABEL } from '../../einsatz/logic/einsatzende'
 import { dateiSicher } from './download'
 import { rollenName } from './flugbuchZeilen'
@@ -329,7 +329,7 @@ export function einsatzPdfDoc({ einsatz: e, org, piloten, geraete, vorlage }: Ei
 
   // Flüge / Akkus
   inhalt.push(h2('Verwendete Akkus / Flüge'))
-  const fluege = [...(e.fluege ?? [])].sort((a, b) => a.nr - b.nr)
+  const fluege = [...(e.fluege ?? [])].sort(nachStart)
   if (fluege.length) {
     const summe = fluege.reduce((s, f) => s + dauerMinuten(f.start, f.landung), 0)
     // Akkuspannung wird nicht mehr erfasst – Spalte nur, wenn alte Flüge Werte haben
@@ -357,7 +357,7 @@ export function einsatzPdfDoc({ einsatz: e, org, piloten, geraete, vorlage }: Ei
               f.landung ? formatStunden(dauerMinuten(f.start, f.landung)) : '',
               f.zwischencheck ? 'ja' : 'nein',
               startpunktText(f.startpunkt),
-              f.bemerkung ?? '',
+              [f.nachgetragen ? 'nachgetragen' : '', f.bemerkung].filter(Boolean).join('; '),
             ]
           }),
           [
